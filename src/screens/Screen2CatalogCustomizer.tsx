@@ -357,7 +357,8 @@ export const Screen2CatalogCustomizer: React.FC = () => {
               return (
                 <article
                   key={product.product_id}
-                  className="group bg-white rounded-2xl sm:rounded-3xl border border-cream-dark/70 shadow-card hover:shadow-soft hover:border-olive/35 transition-all duration-300 flex flex-col overflow-hidden hover:-translate-y-1"
+                  onClick={() => openCustomizer(product)}
+                  className="group cursor-pointer bg-white rounded-2xl sm:rounded-3xl border border-cream-dark/70 shadow-card hover:shadow-soft hover:border-olive/35 transition-all duration-300 flex flex-col overflow-hidden hover:-translate-y-1"
                 >
                   <div className="relative bg-gradient-to-b from-cream/55 to-cream p-3 sm:p-5 pt-8 sm:pt-11 aspect-[4/3] flex items-center justify-center overflow-hidden">
                     <span className="absolute top-2.5 left-2.5 sm:top-3.5 sm:left-3.5 z-10 bg-olive/90 backdrop-blur-sm text-white text-[10px] sm:text-[11px] font-semibold px-2 sm:px-3 py-0.5 sm:py-1 rounded-full shadow-sm">
