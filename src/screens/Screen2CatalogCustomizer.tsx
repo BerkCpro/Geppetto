@@ -538,7 +538,7 @@ export const Screen2CatalogCustomizer: React.FC = () => {
                 <button
                   type="button"
                   disabled={submittingQuote || Boolean(activeStaff)}
-                  onClick={handleCreateQuotation}
+                  onClick={handleRequestQuotation}
                   className="inline-flex items-center justify-center gap-2 bg-olive hover:bg-olive-hover disabled:opacity-60 text-white font-bold text-sm px-5 py-3.5 rounded-xl transition-colors shadow-sm"
                 >
                   <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
