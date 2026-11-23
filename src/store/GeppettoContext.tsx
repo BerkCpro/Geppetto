@@ -665,11 +665,10 @@ export const GeppettoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       if (!res.ok) return handleFailure(res);
       await refreshBootstrap();
-      showToast(
-        lang === 'tr' ? 'Yeni hammadde sevkiyatı (FIFO) kaydedildi.' : 'New material shipment (FIFO) logged.',
-        'success'
-      );
-      return { ok: true, id: res.data?.id };
+      const msg =
+        lang === 'tr' ? 'Yeni hammadde sevkiyatı (FIFO) kaydedildi.' : 'New material shipment (FIFO) logged.';
+      showToast(msg, 'success');
+      return { ok: true, message: msg, id: res.data?.id };
     },
     [handleFailure, lang, refreshBootstrap, showToast]
   );

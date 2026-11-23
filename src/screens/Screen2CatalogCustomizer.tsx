@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, Columns2, Heart, LogIn, Search, SlidersHorizontal, Sparkles, Square } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Heart, LogIn, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { CategorySvg } from '../components/furniture/CategorySvg';
 import { FurnitureSvg } from '../components/furniture/FurnitureSvg';
 import { HeroBanner } from '../components/layout/HeroBanner';

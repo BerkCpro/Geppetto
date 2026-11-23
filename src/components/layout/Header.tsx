@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Globe, Heart, LogIn, LogOut, Menu, Search, ShieldCheck, ShoppingBag, User, UserCheck, X } from 'lucide-react';
+import { Globe, Heart, LogOut, Menu, Search, ShieldCheck, ShoppingBag, User, UserCheck, X } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import { useGeppetto } from '../../store/GeppettoContext';
 import { AppScreen, Language } from '../../types/schema';
