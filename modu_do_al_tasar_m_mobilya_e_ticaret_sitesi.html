@@ -1,0 +1,2248 @@
+<!DOCTYPE html>
+<html lang="tr" class="scroll-smooth">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MODU — Doğal & Tasarım Mobilya | Kişiselleştirilebilir Mağaza</title>
+
+    <!-- Google Fonts: Plus Jakarta Sans & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Tailwind Özel Tema Yapılandırması -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', '"Inter"', 'sans-serif'],
+                    },
+                    colors: {
+                        canvas: '#FAF9F6',
+                        cream: '#F3EFEA',
+                        'cream-dark': '#E8E2D9',
+                        olive: {
+                            DEFAULT: '#4A523B',
+                            hover: '#3A412E',
+                            light: '#EEF0EA',
+                        },
+                        wood: {
+                            oak: '#C49A6C',
+                            walnut: '#6E4A30',
+                            warm: '#8B6542',
+                        },
+                        ink: {
+                            DEFAULT: '#2C2C2C',
+                            muted: '#6B6862',
+                        }
+                    },
+                    boxShadow: {
+                        'soft': '0 10px 30px -10px rgba(44, 44, 44, 0.08)',
+                        'card': '0 4px 20px -4px rgba(44, 44, 44, 0.06)',
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+
+<body class="bg-canvas text-ink font-sans antialiased selection:bg-olive selection:text-white overflow-x-hidden">
+
+    <!-- ========================================================= -->
+    <!-- 1. ÜST MENÜ (STICKY NAVBAR)                               -->
+    <!-- ========================================================= -->
+    <header class="sticky top-0 z-40 bg-canvas/95 backdrop-blur-md border-b border-cream-dark/80 transition-all">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-20 gap-4">
+
+                <!-- Sol: Logo -->
+                <a href="#" onclick="resetFilters(); return false;" class="flex flex-col leading-none group shrink-0">
+                    <span
+                        class="text-2xl sm:text-3xl font-extrabold tracking-tight text-olive group-hover:text-olive-hover transition-colors">MODU</span>
+                    <span class="text-[10px] sm:text-[11px] font-medium tracking-wider text-ink-muted mt-0.5">Doğal &
+                        Tasarım Mobilya</span>
+                </a>
+
+                <!-- Orta: Masaüstü Navigasyon -->
+                <nav class="hidden lg:flex items-center gap-7 text-sm font-medium text-ink">
+                    <a href="#urunler" onclick="selectCategory('Tümü')"
+                        class="hover:text-olive transition-colors py-2">Tüm Ürünler</a>
+                    <a href="#kategoriler" class="hover:text-olive transition-colors py-2">Kategoriler</a>
+                    <a href="#urunler" onclick="filterBadge('yeni')"
+                        class="hover:text-olive transition-colors py-2">Yeni Gelenler</a>
+                    <a href="#nasil-calisir" class="hover:text-olive transition-colors py-2">Nasıl Çalışır?</a>
+                    <a href="#iletisim" class="hover:text-olive transition-colors py-2">İletişim</a>
+                </nav>
+
+                <!-- Sağ: Arama, Favoriler ve Sepetim -->
+                <div class="flex items-center gap-2 sm:gap-3">
+                    <!-- Arama Çubuğu (Masaüstü & Tablet) -->
+                    <div class="relative hidden md:block w-48 lg:w-56">
+                        <input type="text" id="searchInput" placeholder="Ara... (Masa, dolap)"
+                            oninput="handleSearch(this.value)"
+                            class="w-full bg-cream/80 hover:bg-cream focus:bg-white border border-cream-dark focus:border-olive rounded-full pl-10 pr-4 py-2 text-sm text-ink placeholder-ink-muted/70 outline-none transition-all">
+                        <svg class="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                            fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+                        </svg>
+                    </div>
+
+                    <!-- Favoriler Butonu -->
+                    <button type="button" onclick="toggleFavoritesDrawer(true)" aria-label="Favorilerim"
+                        class="relative p-2.5 rounded-full hover:bg-cream text-ink hover:text-olive transition-colors">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                                d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                        </svg>
+                        <span id="favCountBadge"
+                            class="hidden absolute top-1 right-1 bg-wood-warm text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">0</span>
+                    </button>
+
+                    <!-- Sepetim Butonu -->
+                    <button type="button" onclick="toggleCartDrawer(true)"
+                        class="flex items-center gap-2 bg-cream hover:bg-cream-dark/70 text-ink px-3.5 sm:px-4 py-2.5 rounded-full transition-colors font-medium text-sm">
+                        <svg class="w-5 h-5 text-olive" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                                d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+                        </svg>
+                        <span class="hidden sm:inline">Sepetim</span>
+                        <span id="cartCountBadge"
+                            class="bg-olive text-white text-xs font-bold min-w-[22px] h-[22px] px-1.5 rounded-full inline-flex items-center justify-center">0</span>
+                    </button>
+
+                    <!-- Mobil Menü Butonu -->
+                    <button type="button" onclick="toggleMobileMenu()" aria-label="Menüyü Aç"
+                        class="lg:hidden p-2.5 rounded-full hover:bg-cream text-ink transition-colors">
+                        <svg id="mobileMenuIcon" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M4 6h16M4 12h16M4 18h16" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Mobil Arama & Açılır Menü -->
+            <div id="mobileMenu" class="hidden lg:hidden pb-4 pt-2 border-t border-cream-dark/60 space-y-3">
+                <div class="relative">
+                    <input type="text" id="mobileSearchInput" placeholder="Mobilya ara... (örn: masa, kitaplık)"
+                        oninput="handleSearch(this.value)"
+                        class="w-full bg-cream border border-cream-dark rounded-full pl-10 pr-4 py-2.5 text-sm text-ink outline-none focus:border-olive">
+                    <svg class="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" fill="none"
+                        stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+                    </svg>
+                </div>
+                <div class="flex flex-col space-y-1 text-sm font-medium">
+                    <a href="#urunler" onclick="selectCategory('Tümü'); toggleMobileMenu();"
+                        class="px-3 py-2.5 rounded-xl hover:bg-cream">Tüm Ürünler</a>
+                    <a href="#kategoriler" onclick="toggleMobileMenu()"
+                        class="px-3 py-2.5 rounded-xl hover:bg-cream">Kategoriler</a>
+                    <a href="#urunler" onclick="filterBadge('yeni'); toggleMobileMenu();"
+                        class="px-3 py-2.5 rounded-xl hover:bg-cream">Yeni Gelenler</a>
+                    <a href="#nasil-calisir" onclick="toggleMobileMenu()"
+                        class="px-3 py-2.5 rounded-xl hover:bg-cream">Nasıl Çalışır?</a>
+                    <a href="#iletisim" onclick="toggleMobileMenu()"
+                        class="px-3 py-2.5 rounded-xl hover:bg-cream">İletişim</a>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ========================================================= -->
+    <!-- 2. HERO BANNER (SICAK MAĞAZA VİTRİNİ)                     -->
+    <!-- ========================================================= -->
+    <section class="relative overflow-hidden bg-gradient-to-br from-[#EFEAE2] via-[#E5DDD2] to-[#D6C9B8]">
+        <!-- Arka Plan Mimari İç Mekan SVG İllüstrasyonu -->
+        <div class="absolute inset-0 pointer-events-none select-none overflow-hidden">
+            <svg viewBox="0 0 1440 560" preserveAspectRatio="xMidYMid slice" class="w-full h-full opacity-95">
+                <defs>
+                    <linearGradient id="heroWall" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stop-color="#DDD5C8" />
+                        <stop offset="55%" stop-color="#D0C5B6" />
+                        <stop offset="100%" stop-color="#C0B3A1" />
+                    </linearGradient>
+                    <linearGradient id="heroFloor" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#BFA98E" />
+                        <stop offset="100%" stop-color="#A89074" />
+                    </linearGradient>
+                    <linearGradient id="heroWood" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stop-color="#B98E62" />
+                        <stop offset="100%" stop-color="#8B6542" />
+                    </linearGradient>
+                    <linearGradient id="heroSofa" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#F6F2EB" />
+                        <stop offset="100%" stop-color="#DFD6C7" />
+                    </linearGradient>
+                    <linearGradient id="sunlight" x1="1" y1="0" x2="0.2" y2="1">
+                        <stop offset="0%" stop-color="#FFFDF8" stop-opacity="0.45" />
+                        <stop offset="100%" stop-color="#FFFDF8" stop-opacity="0" />
+                    </linearGradient>
+                </defs>
+
+                <!-- Duvar ve Zemin -->
+                <rect width="1440" height="410" fill="url(#heroWall)" />
+                <rect y="410" width="1440" height="150" fill="url(#heroFloor)" />
+                <line x1="0" y1="410" x2="1440" y2="410" stroke="#A69783" stroke-width="2" />
+
+                <!-- Sağ Tarafta Pencereden Gelen Doğal Gün Işığı -->
+                <polygon points="1440,0 1180,0 740,560 1440,560" fill="url(#sunlight)" />
+                <!-- Pencere Çerçevesi (Sağ Kenar) -->
+                <rect x="1340" y="30" width="100" height="360" fill="#F9F6F0" opacity="0.85" />
+                <rect x="1340" y="30" width="10" height="360" fill="#8B6542" opacity="0.4" />
+
+                <!-- Minimalist Duvar Nişi (Sağ Orta) -->
+                <path d="M1070 320 L1070 155 A70 70 0 0 1 1210 155 L1210 320 Z" fill="#C6BAAB" opacity="0.8" />
+                <!-- Niş İçi Dekoratif Vazo -->
+                <ellipse cx="1140" cy="295" rx="22" ry="26" fill="#E9E2D8" />
+                <rect x="1132" y="255" width="16" height="18" rx="4" fill="#E9E2D8" />
+                <path d="M1140 255 Q1132 220 1118 205 M1140 255 Q1148 215 1162 200" stroke="#5A6349" stroke-width="2.5"
+                    fill="none" stroke-linecap="round" />
+
+                <!-- Ahşap Kitaplık / Raf Ünitesi (Orta Arka Plan) -->
+                <g transform="translate(740, 75)" opacity="0.92">
+                    <rect x="0" y="0" width="240" height="335" fill="none" stroke="url(#heroWood)" stroke-width="10"
+                        rx="2" />
+                    <line x1="80" y1="0" x2="80" y2="335" stroke="url(#heroWood)" stroke-width="7" />
+                    <line x1="160" y1="0" x2="160" y2="335" stroke="url(#heroWood)" stroke-width="7" />
+                    <line x1="0" y1="85" x2="240" y2="85" stroke="url(#heroWood)" stroke-width="7" />
+                    <line x1="0" y1="170" x2="240" y2="170" stroke="url(#heroWood)" stroke-width="7" />
+                    <line x1="0" y1="255" x2="240" y2="255" stroke="url(#heroWood)" stroke-width="7" />
+                    <!-- Raflardaki Kitap ve Objeler -->
+                    <rect x="16" y="42" width="12" height="40" fill="#4A523B" rx="1" />
+                    <rect x="30" y="48" width="10" height="34" fill="#D9CBB8" rx="1" />
+                    <rect x="42" y="45" width="11" height="37" fill="#8B6542" rx="1" />
+                    <circle cx="120" cy="65" r="16" fill="#EAE3D8" />
+                    <rect x="180" y="130" width="44" height="36" fill="#C49A6C" rx="3" opacity="0.7" />
+                    <rect x="96" y="135" width="14" height="32" fill="#4A523B" rx="1" />
+                    <rect x="112" y="140" width="12" height="27" fill="#A67C52" rx="1" />
+                </g>
+
+                <!-- Doğal Hasır Halı -->
+                <ellipse cx="1020" cy="485" rx="340" ry="48" fill="#E6DEC8" opacity="0.7" />
+
+                <!-- Modern Keten Koltuk (Sağ Ön Plan) -->
+                <g transform="translate(765, 290)">
+                    <!-- Gölge -->
+                    <ellipse cx="255" cy="172" rx="260" ry="18" fill="#5A4A3A" opacity="0.22" />
+                    <!-- Ahşap Ayaklar -->
+                    <rect x="28" y="148" width="10" height="22" rx="2" fill="#6E4A30" />
+                    <rect x="472" y="148" width="10" height="22" rx="2" fill="#6E4A30" />
+                    <rect x="250" y="148" width="10" height="20" rx="2" fill="#6E4A30" />
+                    <!-- Koltuk Gövdesi -->
+                    <rect x="10" y="96" width="490" height="58" rx="12" fill="url(#heroSofa)" />
+                    <!-- Sırt Minderleri -->
+                    <rect x="36" y="26" width="142" height="80" rx="14" fill="#F2ECE2" stroke="#DFD5C5"
+                        stroke-width="1.5" />
+                    <rect x="184" y="26" width="142" height="80" rx="14" fill="#F2ECE2" stroke="#DFD5C5"
+                        stroke-width="1.5" />
+                    <rect x="332" y="26" width="142" height="80" rx="14" fill="#F2ECE2" stroke="#DFD5C5"
+                        stroke-width="1.5" />
+                    <!-- Oturma Minderleri -->
+                    <rect x="34" y="88" width="146" height="44" rx="10" fill="#F9F6F0" stroke="#E5DDD0"
+                        stroke-width="1.5" />
+                    <rect x="182" y="88" width="146" height="44" rx="10" fill="#F9F6F0" stroke="#E5DDD0"
+                        stroke-width="1.5" />
+                    <rect x="330" y="88" width="146" height="44" rx="10" fill="#F9F6F0" stroke="#E5DDD0"
+                        stroke-width="1.5" />
+                    <!-- Kolçaklar -->
+                    <rect x="4" y="60" width="38" height="92" rx="12" fill="#EBE4D8" stroke="#DDD4C5"
+                        stroke-width="1.5" />
+                    <rect x="468" y="60" width="38" height="92" rx="12" fill="#EBE4D8" stroke="#DDD4C5"
+                        stroke-width="1.5" />
+                    <!-- Kırlentler -->
+                    <rect x="48" y="48" width="46" height="42" rx="8" fill="#4A523B" opacity="0.85"
+                        transform="rotate(-7 70 70)" />
+                    <rect x="415" y="48" width="46" height="42" rx="8" fill="#B88B5E" opacity="0.8"
+                        transform="rotate(8 438 70)" />
+                </g>
+
+                <!-- Masif Ahşap Orta Sehpa -->
+                <g transform="translate(875, 442)">
+                    <ellipse cx="140" cy="54" rx="135" ry="12" fill="#4A3C2E" opacity="0.22" />
+                    <rect x="42" y="18" width="12" height="36" rx="3" fill="#7D5A38" />
+                    <rect x="226" y="18" width="12" height="36" rx="3" fill="#7D5A38" />
+                    <rect x="10" y="4" width="260" height="18" rx="9" fill="url(#heroWood)" />
+                    <rect x="18" y="6" width="244" height="5" rx="2.5" fill="#D5AE82" opacity="0.45" />
+                    <!-- Sehpa Üstü Dekor -->
+                    <rect x="85" y="-4" width="60" height="8" rx="2" fill="#F5F1E8" />
+                    <circle cx="176" cy="-6" r="10" fill="#4A523B" />
+                </g>
+
+                <!-- Dekoratif İç Mekan Bitkisi (Sağda) -->
+                <g transform="translate(1285, 325)">
+                    <path d="M10 95 L18 140 L52 140 L60 95 Z" fill="#C49A6C" />
+                    <rect x="6" y="88" width="58" height="10" rx="4" fill="#AE8254" />
+                    <path d="M35 88 Q20 45 5 25 Q28 42 35 65 Z" fill="#4A523B" />
+                    <path d="M35 88 Q52 45 68 20 Q46 42 35 65 Z" fill="#5C664A" />
+                    <path d="M35 88 Q35 35 32 5 Q44 35 35 68 Z" fill="#3E4631" />
+                </g>
+
+                <!-- Sol Tarafta Metin Okunurluğu İçin Yumuşak Gradyan Perde -->
+                <rect width="820" height="560" fill="url(#textScrim)" />
+                <defs>
+                    <linearGradient id="textScrim" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stop-color="#2E2A25" stop-opacity="0.72" />
+                        <stop offset="65%" stop-color="#2E2A25" stop-opacity="0.42" />
+                        <stop offset="100%" stop-color="#2E2A25" stop-opacity="0" />
+                    </linearGradient>
+                </defs>
+            </svg>
+        </div>
+
+        <!-- Hero İçeriği -->
+        <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28 lg:py-32">
+            <div class="max-w-2xl">
+                <span
+                    class="inline-flex items-center gap-2 bg-white/15 backdrop-blur-md border border-white/25 text-white text-xs sm:text-sm font-medium px-3.5 py-1.5 rounded-full mb-5">
+                    <span class="w-2 h-2 rounded-full bg-wood-oak"></span>
+                    Yeni Sezon — Siparişe Özel Doğal Ahşap Üretim
+                </span>
+                <h1
+                    class="text-3xl sm:text-5xl lg:text-[52px] font-extrabold text-white tracking-tight leading-[1.12] drop-shadow-sm">
+                    EVİNİZ İÇİN EN DOĞAL VE MODERN MOBİLYALAR
+                </h1>
+                <p class="mt-5 text-base sm:text-lg text-white/90 leading-relaxed max-w-xl font-normal">
+                    Beğendiğiniz mobilyayı seçin, boyutunu ve malzemesini kendi eviniz için dilediğiniz gibi uyarlayın.
+                </p>
+                <div class="mt-8 flex flex-wrap items-center gap-3.5">
+                    <a href="#urunler"
+                        class="inline-flex items-center justify-center gap-2 bg-olive hover:bg-olive-hover text-white font-semibold px-7 py-3.5 rounded-full shadow-lg shadow-black/15 transition-all hover:-translate-y-0.5 text-sm sm:text-base">
+                        Alışverişe Başla
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                        </svg>
+                    </a>
+                    <a href="#nasil-calisir"
+                        class="inline-flex items-center justify-center gap-2 bg-white/15 hover:bg-white/25 backdrop-blur-md text-white border border-white/40 font-semibold px-7 py-3.5 rounded-full transition-all text-sm sm:text-base">
+                        Nasıl Çalışır?
+                    </a>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- 3. POPÜLER KATEGORİLER BÖLÜMÜ                             -->
+    <!-- ========================================================= -->
+    <section id="kategoriler" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 sm:pt-16 pb-6">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
+            <div>
+                <h2 class="text-2xl sm:text-3xl font-bold text-ink tracking-tight">Popüler Kategoriler</h2>
+                <p class="text-sm text-ink-muted mt-1">Odanıza göre ürünleri filtreleyin, beğendiğinizi dilediğiniz gibi
+                    kişiselleştirin.</p>
+            </div>
+            <button type="button" id="resetCatBtn" onclick="selectCategory('Tümü')"
+                class="self-start sm:self-auto text-sm font-semibold px-4 py-2 rounded-full border border-cream-dark bg-white text-olive hover:bg-olive hover:text-white hover:border-olive transition-all">
+                Tüm Kategoriler
+            </button>
+        </div>
+
+        <!-- 4 Kartlık Kategori Izgarası (JS ile aktif durum güncellenir) -->
+        <div id="categoryGrid" class="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+            <!-- Kategoriler JS tarafından doldurulacak -->
+        </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- 4. ÖNE ÇIKAN ÜRÜNLER BÖLÜMÜ                               -->
+    <!-- ========================================================= -->
+    <section id="urunler" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+            <div>
+                <div class="flex items-center gap-3 flex-wrap">
+                    <h2 class="text-2xl sm:text-3xl font-bold text-ink tracking-tight">Öne Çıkan Ürünler</h2>
+                    <span id="activeFilterPill"
+                        class="hidden inline-flex items-center gap-1.5 bg-olive-light text-olive text-xs font-semibold px-3 py-1 rounded-full">
+                        <span id="activeFilterText"></span>
+                        <button type="button" onclick="resetFilters()" class="hover:text-ink ml-0.5"
+                            aria-label="Filtreyi temizle">&times;</button>
+                    </span>
+                </div>
+                <p class="text-sm text-ink-muted mt-1">Herhangi bir ürüne tıklayarak ahşap türünü, ölçülerini ve
+                    modüllerini anında özelleştirebilirsiniz.</p>
+            </div>
+
+            <!-- Hızlı Kategori Sekmeleri -->
+            <div id="filterTabs" class="flex items-center gap-2 overflow-x-auto pb-1">
+                <!-- JS ile oluşturulur -->
+            </div>
+        </div>
+
+        <!-- Ürün Kartları Izgarası -->
+        <div id="productGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
+            <!-- Ürünler JS ile render edilir -->
+        </div>
+
+        <!-- Arama Sonucu Bulunamadı Durumu -->
+        <div id="emptyState" class="hidden text-center py-16 bg-cream/60 rounded-3xl border border-cream-dark/70 mt-4">
+            <svg class="w-12 h-12 text-ink-muted/60 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                    d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+            </svg>
+            <h3 class="text-lg font-bold text-ink">Aradığınız kriterde ürün bulunamadı</h3>
+            <p class="text-sm text-ink-muted mt-1">Farklı bir kelime deneyebilir veya tüm ürünleri
+                görüntüleyebilirsiniz.</p>
+            <button type="button" onclick="resetFilters()"
+                class="mt-5 bg-olive hover:bg-olive-hover text-white text-sm font-semibold px-6 py-2.5 rounded-full transition-colors">
+                Tüm Ürünleri Göster
+            </button>
+        </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- 7. "KOLAYCA KİŞİSELLEŞTİRİN" BİLGİ BANDI                  -->
+    <!-- ========================================================= -->
+    <section id="nasil-calisir" class="bg-cream border-y border-cream-dark/80 py-14 sm:py-16">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center max-w-2xl mx-auto mb-10">
+                <span class="text-xs font-bold uppercase tracking-widest text-olive">Özel Sipariş Sistemi</span>
+                <h2 class="text-2xl sm:text-3xl font-bold text-ink mt-1.5">Kolayca Kişiselleştirin</h2>
+                <p class="text-sm text-ink-muted mt-2">Standart ölçülere bağlı kalmayın; beğendiğiniz tasarımı üç kolay
+                    adımda evinize uyarlayın.</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
+                <!-- Adım 1 -->
+                <div
+                    class="bg-white/85 rounded-2xl p-6 sm:p-7 border border-cream-dark/60 shadow-card flex items-start gap-4">
+                    <div
+                        class="w-12 h-12 rounded-2xl bg-olive text-white font-extrabold text-lg flex items-center justify-center shrink-0 shadow-sm">
+                        1
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-ink text-base sm:text-lg">1. Beğendiğin Ürünü Seç</h3>
+                        <p class="text-sm text-ink-muted mt-1.5 leading-relaxed">Mağazamızdaki doğal tasarım
+                            koleksiyonlarından evinizin tarzına uygun mobilyayı keşfedin.</p>
+                    </div>
+                </div>
+
+                <!-- Adım 2 -->
+                <div
+                    class="bg-white/85 rounded-2xl p-6 sm:p-7 border border-cream-dark/60 shadow-card flex items-start gap-4">
+                    <div
+                        class="w-12 h-12 rounded-2xl bg-wood-warm text-white font-extrabold text-lg flex items-center justify-center shrink-0 shadow-sm">
+                        2
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-ink text-base sm:text-lg">2. Malzeme & Boyutu Değiştir</h3>
+                        <p class="text-sm text-ink-muted mt-1.5 leading-relaxed">Doğal meşeden Amerikan cevizine ahşap
+                            dokusunu seçin, santimetresine kadar ölçüleri ve ek modülleri belirleyin.</p>
+                    </div>
+                </div>
+
+                <!-- Adım 3 -->
+                <div
+                    class="bg-white/85 rounded-2xl p-6 sm:p-7 border border-cream-dark/60 shadow-card flex items-start gap-4">
+                    <div
+                        class="w-12 h-12 rounded-2xl bg-olive text-white font-extrabold text-lg flex items-center justify-center shrink-0 shadow-sm">
+                        3
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-ink text-base sm:text-lg">3. Siparişini Tamamla</h3>
+                        <p class="text-sm text-ink-muted mt-1.5 leading-relaxed">Anlık fiyatlandırma ile sürpriz
+                            yaşamadan siparişinizi verin; atölyemizde size özel üretip ücretsiz kuralım.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- MİNİMALİST ALT BİLGİ (FOOTER)                             -->
+    <!-- ========================================================= -->
+    <footer id="iletisim" class="bg-[#252721] text-white/80 pt-14 pb-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 pb-12 border-b border-white/10">
+                <!-- Marka -->
+                <div>
+                    <div class="flex flex-col leading-none">
+                        <span class="text-2xl font-extrabold tracking-tight text-white">MODU</span>
+                        <span class="text-[11px] tracking-wider text-white/60 mt-1">Doğal & Tasarım Mobilya</span>
+                    </div>
+                    <p class="text-sm text-white/65 mt-4 leading-relaxed">
+                        Sürdürülebilir ormanlardan elde edilen doğal ahşaplarla, tam evinizin ölçülerine göre ustalıkla
+                        üretilen modern mobilyalar.
+                    </p>
+                </div>
+
+                <!-- Hızlı Bağlantılar -->
+                <div>
+                    <h4 class="text-white font-semibold text-sm mb-4">Kategoriler</h4>
+                    <ul class="space-y-2.5 text-sm">
+                        <li><a href="#urunler" onclick="selectCategory('Oturma Odası')"
+                                class="hover:text-white transition-colors">Oturma Odası</a></li>
+                        <li><a href="#urunler" onclick="selectCategory('Çalışma Odası')"
+                                class="hover:text-white transition-colors">Çalışma Odası</a></li>
+                        <li><a href="#urunler" onclick="selectCategory('Yatak Odası')"
+                                class="hover:text-white transition-colors">Yatak Odası</a></li>
+                        <li><a href="#urunler" onclick="selectCategory('Yemek Odası')"
+                                class="hover:text-white transition-colors">Yemek Odası</a></li>
+                    </ul>
+                </div>
+
+                <!-- İletişim -->
+                <div>
+                    <h4 class="text-white font-semibold text-sm mb-4">Atölye & Showroom</h4>
+                    <ul class="space-y-2.5 text-sm text-white/70">
+                        <li>Modoko Mobilyacılar Sitesi, Ümraniye / İstanbul</li>
+                        <li>destek@modumobilya.com</li>
+                        <li>+90 (216) 555 01 42</li>
+                        <li>Pzt - Cmt: 09:30 - 19:00</li>
+                    </ul>
+                </div>
+
+                <!-- Bülten -->
+                <div>
+                    <h4 class="text-white font-semibold text-sm mb-4">Yeni Tasarımlardan Haberdar Olun</h4>
+                    <p class="text-xs text-white/65 mb-3">Özel koleksiyonlar ve atölye indirimleri için e-posta
+                        bültenimize katılın.</p>
+                    <form onsubmit="handleNewsletter(event)" class="flex gap-2">
+                        <input type="email" id="newsletterEmail" required placeholder="E-posta adresiniz"
+                            class="w-full bg-white/10 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-white/45 outline-none focus:border-wood-oak">
+                        <button type="submit"
+                            class="bg-olive hover:bg-olive-hover text-white font-semibold text-sm px-4 py-2.5 rounded-xl shrink-0 transition-colors">
+                            Katıl
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-white/50">
+                <p>&copy; 2026 MODU Doğal & Tasarım Mobilya. Tüm hakları saklıdır.</p>
+                <p>Ücretsiz Teslimat & Profesyonel Kurulum • 5 Yıl Atölye Garantisi</p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- ========================================================= -->
+    <!-- 5. ETKİLEŞİMLİ ÜRÜN DETAY & KİŞİSELLEŞTİRME MODALI        -->
+    <!-- ========================================================= -->
+    <div id="customizerModal" class="fixed inset-0 z-50 hidden" aria-modal="true" role="dialog">
+        <!-- Arka Plan Perdesi -->
+        <div class="fixed inset-0 bg-ink/60 backdrop-blur-sm transition-opacity" onclick="closeCustomizerModal()"></div>
+
+        <!-- Modal İçerik Kutusu -->
+        <div class="fixed inset-0 overflow-y-auto p-3 sm:p-6 flex items-center justify-center pointer-events-none">
+            <div
+                class="relative w-full max-w-5xl bg-canvas rounded-3xl shadow-2xl border border-cream-dark overflow-hidden pointer-events-auto my-auto max-h-[94vh] flex flex-col">
+
+                <!-- Modal Üst Çubuk -->
+                <div
+                    class="flex items-center justify-between px-5 sm:px-7 py-4 bg-white border-b border-cream-dark/80 shrink-0">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <span id="modalCategoryBadge"
+                            class="bg-olive-light text-olive text-xs font-bold px-3 py-1 rounded-full shrink-0">Kategori</span>
+                        <h3 id="modalProductTitle" class="text-lg sm:text-xl font-bold text-ink truncate">Ürün Adı</h3>
+                    </div>
+                    <button type="button" onclick="closeCustomizerModal()" aria-label="Kapat"
+                        class="p-2 rounded-full bg-cream hover:bg-cream-dark text-ink transition-colors shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Modal Gövde (Sol: Canlı Önizleme, Sağ: Özelleştirme Kontrolleri) -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 overflow-y-auto flex-1">
+
+                    <!-- SOL TARAF: Dinamik SVG Önizleme Sahnesi -->
+                    <div
+                        class="lg:col-span-6 bg-cream/70 p-5 sm:p-8 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-cream-dark/70">
+                        <div class="flex items-center justify-between gap-2 mb-3">
+                            <span
+                                class="inline-flex items-center gap-1.5 text-xs font-semibold text-olive bg-white px-3 py-1.5 rounded-full shadow-sm border border-cream-dark/60">
+                                <span class="w-2 h-2 rounded-full bg-emerald-600 animate-pulse"></span>
+                                Canlı Malzeme & Ölçü Önizleme
+                            </span>
+                            <span id="previewMaterialBadge"
+                                class="text-xs font-semibold text-ink-muted bg-white/80 px-3 py-1.5 rounded-full border border-cream-dark/60">
+                                Doğal Meşe
+                            </span>
+                        </div>
+
+                        <!-- Dinamik SVG Alanı -->
+                        <div
+                            class="relative flex-1 min-h-[260px] sm:min-h-[340px] bg-gradient-to-b from-white via-[#FAF8F4] to-[#EFEAE1] rounded-2xl border border-cream-dark/60 flex items-center justify-center p-4 shadow-inner overflow-hidden">
+                            <div id="customizerSvgContainer"
+                                class="w-full h-full flex items-center justify-center transition-all duration-300">
+                                <!-- Dinamik SVG buraya çizilir -->
+                            </div>
+                        </div>
+
+                        <!-- Canlı Ölçü Özeti Kartçıkları -->
+                        <div class="grid grid-cols-3 gap-2.5 mt-4">
+                            <div class="bg-white rounded-xl p-2.5 text-center border border-cream-dark/60">
+                                <span class="block text-[11px] text-ink-muted font-medium">Genişlik</span>
+                                <span id="liveDimW" class="text-sm font-bold text-ink">180 cm</span>
+                            </div>
+                            <div class="bg-white rounded-xl p-2.5 text-center border border-cream-dark/60">
+                                <span class="block text-[11px] text-ink-muted font-medium">Yükseklik</span>
+                                <span id="liveDimH" class="text-sm font-bold text-ink">75 cm</span>
+                            </div>
+                            <div class="bg-white rounded-xl p-2.5 text-center border border-cream-dark/60">
+                                <span class="block text-[11px] text-ink-muted font-medium">Derinlik</span>
+                                <span id="liveDimD" class="text-sm font-bold text-ink">90 cm</span>
+                            </div>
+                        </div>
+
+                        <p id="modalProductDesc" class="text-xs sm:text-sm text-ink-muted mt-4 leading-relaxed">
+                            Ürün açıklaması...
+                        </p>
+                    </div>
+
+                    <!-- SAĞ TARAF: Özelleştirme Seçenekleri -->
+                    <div class="lg:col-span-6 p-5 sm:p-7 flex flex-col justify-between bg-white space-y-6">
+                        <div class="space-y-6">
+
+                            <!-- 1. Ahşap / Malzeme Seçimi -->
+                            <div>
+                                <div class="flex items-center justify-between mb-3">
+                                    <label class="text-sm font-bold text-ink">1. Ahşap & Malzeme Seçimi</label>
+                                    <span id="selectedMaterialPrice" class="text-xs font-semibold text-olive">+0
+                                        TL</span>
+                                </div>
+                                <div id="materialOptionsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                    <!-- Malzeme seçenekleri JS ile doldurulur -->
+                                </div>
+                            </div>
+
+                            <!-- 2. Boyut Ayarları (Range Slider'lar) -->
+                            <div class="bg-canvas rounded-2xl p-4 border border-cream-dark/70 space-y-4">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-sm font-bold text-ink">2. Ölçü Ayarları (cm)</span>
+                                    <span id="sizePriceDelta" class="text-xs font-semibold text-olive">Standart Ölçü (+0
+                                        TL)</span>
+                                </div>
+
+                                <!-- Genişlik Slider -->
+                                <div>
+                                    <div class="flex justify-between text-xs font-medium mb-1.5">
+                                        <span class="text-ink-muted">Genişlik</span>
+                                        <span class="font-bold text-ink"><span id="valWidth">180</span> cm</span>
+                                    </div>
+                                    <input type="range" id="sliderWidth" oninput="updateDimensions()"
+                                        class="w-full h-2 bg-cream-dark rounded-lg cursor-pointer accent-olive">
+                                    <div class="flex justify-between text-[10px] text-ink-muted mt-0.5">
+                                        <span id="minWidthLabel">140 cm</span>
+                                        <span id="maxWidthLabel">240 cm</span>
+                                    </div>
+                                </div>
+
+                                <!-- Yükseklik Slider -->
+                                <div>
+                                    <div class="flex justify-between text-xs font-medium mb-1.5">
+                                        <span class="text-ink-muted">Yükseklik</span>
+                                        <span class="font-bold text-ink"><span id="valHeight">75</span> cm</span>
+                                    </div>
+                                    <input type="range" id="sliderHeight" oninput="updateDimensions()"
+                                        class="w-full h-2 bg-cream-dark rounded-lg cursor-pointer accent-olive">
+                                    <div class="flex justify-between text-[10px] text-ink-muted mt-0.5">
+                                        <span id="minHeightLabel">70 cm</span>
+                                        <span id="maxHeightLabel">85 cm</span>
+                                    </div>
+                                </div>
+
+                                <!-- Derinlik Slider -->
+                                <div>
+                                    <div class="flex justify-between text-xs font-medium mb-1.5">
+                                        <span class="text-ink-muted">Derinlik</span>
+                                        <span class="font-bold text-ink"><span id="valDepth">90</span> cm</span>
+                                    </div>
+                                    <input type="range" id="sliderDepth" oninput="updateDimensions()"
+                                        class="w-full h-2 bg-cream-dark rounded-lg cursor-pointer accent-olive">
+                                    <div class="flex justify-between text-[10px] text-ink-muted mt-0.5">
+                                        <span id="minDepthLabel">80 cm</span>
+                                        <span id="maxDepthLabel">110 cm</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 3. Ürüne Özel Ekstra Seçenekler -->
+                            <div>
+                                <label class="block text-sm font-bold text-ink mb-3">3. Ürüne Özel Ekstralar</label>
+                                <div id="extrasOptionsList" class="space-y-2.5">
+                                    <!-- Ekstra seçenekler JS ile doldurulur -->
+                                </div>
+                            </div>
+
+                        </div>
+
+                        <!-- Alt Kısım: Özet, Toplam Fiyat ve Sepete Ekle -->
+                        <div class="pt-5 border-t border-cream-dark space-y-4">
+                            <!-- Seçilen Özellikler Özeti -->
+                            <div id="customSummaryPills" class="flex flex-wrap gap-1.5 text-[11px]">
+                                <!-- JS ile dinamik etiketler -->
+                            </div>
+
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                <div>
+                                    <span class="block text-xs text-ink-muted font-medium">Özelleştirilmiş Toplam
+                                        Fiyat</span>
+                                    <span id="modalTotalPrice"
+                                        class="text-2xl sm:text-3xl font-extrabold text-olive tracking-tight">8.450
+                                        TL</span>
+                                </div>
+                                <button type="button" onclick="addCustomizedProductToCart()"
+                                    class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 bg-olive hover:bg-olive-hover text-white font-semibold px-6 py-3.5 rounded-2xl shadow-lg shadow-olive/20 transition-all hover:-translate-y-0.5 text-sm sm:text-base">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+                                    </svg>
+                                    Özelleştirilmiş Ürünü Sepete Ekle
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- 6. ÇALIŞAN SEPET ÇEKMECESİ (SLIDE-OVER CART DRAWER)       -->
+    <!-- ========================================================= -->
+    <div id="cartDrawer" class="fixed inset-0 z-50 hidden" aria-modal="true" role="dialog">
+        <div class="fixed inset-0 bg-ink/50 backdrop-blur-xs transition-opacity" onclick="toggleCartDrawer(false)">
+        </div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-8">
+            <div class="w-screen max-w-md bg-canvas shadow-2xl flex flex-col h-full border-l border-cream-dark">
+
+                <!-- Çekmece Başlığı -->
+                <div class="flex items-center justify-between px-6 py-5 bg-white border-b border-cream-dark">
+                    <div class="flex items-center gap-2.5">
+                        <h3 class="text-lg font-bold text-ink">Sepetim</h3>
+                        <span id="drawerCartCount"
+                            class="bg-olive-light text-olive text-xs font-bold px-2.5 py-0.5 rounded-full">0 Ürün</span>
+                    </div>
+                    <button type="button" onclick="toggleCartDrawer(false)"
+                        class="p-2 rounded-full hover:bg-cream text-ink transition-colors" aria-label="Sepeti kapat">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Sepet Ürün Listesi -->
+                <div id="cartItemsContainer" class="flex-1 overflow-y-auto p-5 space-y-4">
+                    <!-- JS ile doldurulur -->
+                </div>
+
+                <!-- Sepet Alt Özeti & Siparişi Tamamla -->
+                <div id="cartFooter" class="bg-white border-t border-cream-dark p-6 space-y-4">
+                    <div class="space-y-2 text-sm">
+                        <div class="flex justify-between text-ink-muted">
+                            <span>Ara Toplam</span>
+                            <span id="cartSubtotal" class="font-semibold text-ink">0 TL</span>
+                        </div>
+                        <div class="flex justify-between text-ink-muted">
+                            <span>Teslimat & Kurulum</span>
+                            <span class="font-semibold text-emerald-700">Ücretsiz</span>
+                        </div>
+                        <div
+                            class="flex justify-between text-base font-bold text-ink pt-2 border-t border-cream-dark/70">
+                            <span>Genel Toplam</span>
+                            <span id="cartTotal" class="text-olive text-lg">0 TL</span>
+                        </div>
+                    </div>
+                    <button type="button" id="checkoutBtn" onclick="completeOrder()"
+                        class="w-full bg-olive hover:bg-olive-hover disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold py-3.5 rounded-2xl shadow-md transition-all text-sm sm:text-base">
+                        Siparişi Tamamla
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- FAVORİLER ÇEKMECESİ                                       -->
+    <!-- ========================================================= -->
+    <div id="favoritesDrawer" class="fixed inset-0 z-50 hidden" aria-modal="true" role="dialog">
+        <div class="fixed inset-0 bg-ink/50 backdrop-blur-xs" onclick="toggleFavoritesDrawer(false)"></div>
+        <div class="fixed inset-y-0 right-0 max-w-full flex pl-8">
+            <div class="w-screen max-w-md bg-canvas shadow-2xl flex flex-col h-full border-l border-cream-dark">
+                <div class="flex items-center justify-between px-6 py-5 bg-white border-b border-cream-dark">
+                    <h3 class="text-lg font-bold text-ink">Favorilerim</h3>
+                    <button type="button" onclick="toggleFavoritesDrawer(false)"
+                        class="p-2 rounded-full hover:bg-cream text-ink transition-colors"
+                        aria-label="Favorileri kapat">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+                <div id="favoritesListContainer" class="flex-1 overflow-y-auto p-5 space-y-3.5">
+                    <!-- JS ile doldurulur -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- SİPARİŞ ONAY MODALI (ALERT YERİNE ŞIK ÖZEL BİLDİRİM)      -->
+    <!-- ========================================================= -->
+    <div id="orderConfirmModal" class="fixed inset-0 z-50 hidden" aria-modal="true" role="dialog">
+        <div class="fixed inset-0 bg-ink/60 backdrop-blur-sm" onclick="closeOrderConfirmModal()"></div>
+        <div class="fixed inset-0 flex items-center justify-center p-4 pointer-events-none">
+            <div
+                class="bg-white rounded-3xl max-w-md w-full p-7 sm:p-8 text-center shadow-2xl border border-cream-dark pointer-events-auto">
+                <div
+                    class="w-16 h-16 bg-olive-light text-olive rounded-full flex items-center justify-center mx-auto mb-5">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
+                    </svg>
+                </div>
+                <h3 class="text-2xl font-extrabold text-ink">Siparişiniz Alındı!</h3>
+                <p class="text-sm text-ink-muted mt-2 leading-relaxed">
+                    Özel ölçü ve malzeme tercihlerinize göre mobilyalarınız atölye sırasına alındı. Ortalama üretim ve
+                    ücretsiz kurulum süremiz <strong>7-10 iş günüdür</strong>.
+                </p>
+                <div class="bg-cream rounded-2xl p-4 mt-5 text-left text-xs space-y-1.5 border border-cream-dark/70">
+                    <div class="flex justify-between">
+                        <span class="text-ink-muted">Sipariş Numarası:</span>
+                        <span id="orderRefCode" class="font-bold text-ink">#MODU-2026-0000</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-ink-muted">Toplam Tutar:</span>
+                        <span id="orderConfirmedTotal" class="font-bold text-olive">0 TL</span>
+                    </div>
+                </div>
+                <button type="button" onclick="closeOrderConfirmModal()"
+                    class="mt-6 w-full bg-olive hover:bg-olive-hover text-white font-semibold py-3.5 rounded-2xl transition-colors">
+                    Alışverişe Devam Et
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- KÜÇÜK TOAST BİLDİRİMİ                                     -->
+    <!-- ========================================================= -->
+    <div id="toastContainer"
+        class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-300 opacity-0 translate-y-4">
+        <div class="bg-ink text-white text-sm font-medium px-5 py-3 rounded-full shadow-xl flex items-center gap-2.5">
+            <span class="w-2 h-2 rounded-full bg-wood-oak"></span>
+            <span id="toastMessage">Bildirim</span>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- UYGULAMA MANTIĞI (JAVASCRIPT)                             -->
+    <!-- ========================================================= -->
+    <script>
+        /* ========================================================
+           1. VERİ MODELİ: MALZEMELER, KATEGORİLER VE ÜRÜNLER
+           ======================================================== */
+
+        // Ahşap ve yüzey malzemeleri (SVG renk tonları ve ek fiyatlarıyla)
+        const MATERIALS = [
+            {
+                id: 'dogal-mese',
+                name: 'Doğal Meşe',
+                priceDelta: 0,
+                main: '#C49A6C',
+                light: '#D9B58C',
+                dark: '#9C7449',
+                grain: '#8C643B',
+                swatchBg: 'linear-gradient(135deg, #D9B58C 0%, #C49A6C 55%, #9C7449 100%)'
+            },
+            {
+                id: 'amerikan-ceviz',
+                name: 'Amerikan Ceviz',
+                priceDelta: 1200,
+                main: '#6E4A30',
+                light: '#8A6042',
+                dark: '#4D321F',
+                grain: '#3E2616',
+                swatchBg: 'linear-gradient(135deg, #8A6042 0%, #6E4A30 55%, #4D321F 100%)'
+            },
+            {
+                id: 'acik-hus',
+                name: 'Açık Huş',
+                priceDelta: 400,
+                main: '#E3CFAF',
+                light: '#F0E2CA',
+                dark: '#C4AD89',
+                grain: '#B59B74',
+                swatchBg: 'linear-gradient(135deg, #F0E2CA 0%, #E3CFAF 55%, #C4AD89 100%)'
+            },
+            {
+                id: 'mat-siyah',
+                name: 'Mat Siyah',
+                priceDelta: 800,
+                main: '#2E2F31',
+                light: '#45474A',
+                dark: '#1C1D1E',
+                grain: '#141516',
+                swatchBg: 'linear-gradient(135deg, #4A4C50 0%, #2E2F31 60%, #1C1D1E 100%)'
+            },
+            {
+                id: 'antrasit-lake',
+                name: 'Antrasit Lake',
+                priceDelta: 950,
+                main: '#4B5057',
+                light: '#646A73',
+                dark: '#35393E',
+                grain: '#2C3034',
+                swatchBg: 'linear-gradient(135deg, #6A707A 0%, #4B5057 60%, #35393E 100%)'
+            }
+        ];
+
+        // 4 Popüler Kategori
+        const CATEGORIES = [
+            { name: 'Oturma Odası', subtitle: 'Koltuklar & TV Üniteleri', type: 'living' },
+            { name: 'Çalışma Odası', subtitle: 'Masalar & Kitaplıklar', type: 'study' },
+            { name: 'Yatak Odası', subtitle: 'Gardıroplar & Modüller', type: 'bedroom' },
+            { name: 'Yemek Odası', subtitle: 'Masif Yemek Masaları', type: 'dining' }
+        ];
+
+        // 6 Öne Çıkan Özelleştirilebilir Ürün
+        const PRODUCTS = [
+            {
+                id: 'yemek-masasi',
+                name: 'Doğal Meşe Yemek Masası',
+                category: 'Yemek Odası',
+                badge: 'Kişiselleştirilebilir',
+                isNew: true,
+                basePrice: 8450,
+                svgType: 'dining-table',
+                description: 'Yüzde yüz doğal masif tabla ve konik ayak tasarımıyla yemek odanıza sıcak bir atmosfer katar. Kişi sayısına göre genişliğini kolayca belirleyebilirsiniz.',
+                dims: {
+                    w: { min: 140, max: 240, default: 180, step: 10, pricePerCm: 35 },
+                    h: { min: 70, max: 82, default: 75, step: 1, pricePerCm: 40 },
+                    d: { min: 80, max: 110, default: 90, step: 5, pricePerCm: 45 }
+                },
+                extras: [
+                    { id: 'extension', name: 'Açılır Uzatma Mekanizması (+40 cm)', price: 1850 },
+                    { id: 'metal-legs', name: 'Mat Siyah Metal Ayak', price: 900 },
+                    { id: 'natural-oil', name: 'Su İtici Doğal Yağ Koruma Cilası', price: 450 }
+                ]
+            },
+            {
+                id: 'modern-kitaplik',
+                name: 'Modern Kitaplık',
+                category: 'Çalışma Odası',
+                badge: 'Ölçü & Raf Seçenekli',
+                isNew: false,
+                basePrice: 4200,
+                svgType: 'bookshelf',
+                description: 'Açık raf mimarisi sayesinde mekanı ferah gösteren modüler kitaplık. Duvar genişliğinize göre ölçülendirin, alt kapak veya ekstra raf ekleyin.',
+                dims: {
+                    w: { min: 70, max: 160, default: 100, step: 10, pricePerCm: 28 },
+                    h: { min: 140, max: 220, default: 180, step: 10, pricePerCm: 22 },
+                    d: { min: 28, max: 42, default: 34, step: 2, pricePerCm: 35 }
+                },
+                extras: [
+                    { id: 'extra-shelf', name: 'Ekstra Masif Raf (+1 Bölme)', price: 550 },
+                    { id: 'bottom-cabinet', name: 'Alt Kapaklı Dolap Modülü', price: 1350 },
+                    { id: 'metal-legs', name: 'Mat Siyah Metal İskelet', price: 850 }
+                ]
+            },
+            {
+                id: 'cok-amacli-gardirop',
+                name: 'Çok Amaçlı Gardırop',
+                category: 'Yatak Odası',
+                badge: 'Modül ve Kapak Seçimi',
+                isNew: true,
+                basePrice: 12800,
+                svgType: 'wardrobe',
+                description: 'Yüksek depolama hacmi ve zamansız çizgileriyle yatak odanıza tam uyum sağlar. Ayna kapak, frenli menteşe ve iç çekmecelerle kişiselleştirilebilir.',
+                dims: {
+                    w: { min: 120, max: 240, default: 180, step: 10, pricePerCm: 55 },
+                    h: { min: 190, max: 240, default: 210, step: 5, pricePerCm: 45 },
+                    d: { min: 52, max: 68, default: 60, step: 2, pricePerCm: 65 }
+                },
+                extras: [
+                    { id: 'soft-close', name: 'Yavaş Kapanan (Frenli) Kapak Sistemi', price: 1100 },
+                    { id: 'mirror-door', name: 'Orta Kapak Boy Aynası', price: 1450 },
+                    { id: 'extra-drawer', name: 'İç 3\'lü Ekstra Çekmece Modülü', price: 1600 }
+                ]
+            },
+            {
+                id: 'retro-tv-unitesi',
+                name: 'Retro Ahşap TV Ünitesi',
+                category: 'Oturma Odası',
+                badge: 'Malzeme & Renk Seç',
+                isNew: false,
+                basePrice: 5900,
+                svgType: 'tv-unit',
+                description: 'İskandinav çizgili retro kapak detayları ve düzenli kablo çözümleriyle oturma odanızın odak noktası. TV boyutunuza göre genişletilebilir.',
+                dims: {
+                    w: { min: 140, max: 240, default: 180, step: 10, pricePerCm: 32 },
+                    h: { min: 45, max: 65, default: 52, step: 2, pricePerCm: 35 },
+                    d: { min: 35, max: 50, default: 42, step: 2, pricePerCm: 40 }
+                },
+                extras: [
+                    { id: 'soft-close', name: 'Yavaş Kapanan (Frenli) Kapaklar', price: 750 },
+                    { id: 'cable-channel', name: 'Gizli Kablo Kanalı & Havalandırma', price: 350 },
+                    { id: 'metal-legs', name: 'Mat Siyah Metal Ayak', price: 650 }
+                ]
+            },
+            {
+                id: 'minimalist-calisma-masasi',
+                name: 'Minimalist Çalışma Masası',
+                category: 'Çalışma Odası',
+                badge: 'Boyut & Çekmece Seç',
+                isNew: true,
+                basePrice: 5400,
+                svgType: 'study-desk',
+                description: 'Evden çalışma düzeniniz için ergonomik ve sade yüzey. Kablo kanalı, ekstra çekmece modülü ve metal ayak seçenekleriyle verimliliğinizi artırın.',
+                dims: {
+                    w: { min: 100, max: 180, default: 140, step: 10, pricePerCm: 30 },
+                    h: { min: 70, max: 82, default: 75, step: 1, pricePerCm: 35 },
+                    d: { min: 55, max: 80, default: 65, step: 5, pricePerCm: 40 }
+                },
+                extras: [
+                    { id: 'extra-drawer', name: 'Ekstra 2\'li Çekmece Keson', price: 1150 },
+                    { id: 'cable-channel', name: 'Entegre Kablo Kanalı & Priz Kutusu', price: 450 },
+                    { id: 'metal-legs', name: 'Mat Siyah Metal Ayak', price: 700 }
+                ]
+            },
+            {
+                id: 'moduler-koltuk-takimi',
+                name: 'Modüler Koltuk Takımı',
+                category: 'Oturma Odası',
+                badge: 'Kumaş & Ahşap Ayak',
+                isNew: false,
+                basePrice: 19500,
+                svgType: 'modular-sofa',
+                description: 'Doğal ahşap bazalı, yüksek yoğunluklu minderleriyle bulut konforu sunan modüler koltuk. Seçtiğiniz ahşap rengi koltuk baza ve ayaklarına yansır.',
+                dims: {
+                    w: { min: 200, max: 320, default: 240, step: 10, pricePerCm: 65 },
+                    h: { min: 76, max: 92, default: 84, step: 2, pricePerCm: 40 },
+                    d: { min: 88, max: 112, default: 96, step: 4, pricePerCm: 55 }
+                },
+                extras: [
+                    { id: 'linen-fabric', name: 'Leke Tutmaz Doğal Keten Kumaş', price: 1800 },
+                    { id: 'ottoman-module', name: 'Uzanma Pufu (Şezlong Modülü)', price: 3400 },
+                    { id: 'metal-legs', name: 'Mat Siyah Metal Ayak', price: 950 }
+                ]
+            }
+        ];
+
+        /* ========================================================
+           2. UYGULAMA DURUMU (STATE)
+           ======================================================== */
+        const state = {
+            selectedCategory: 'Tümü',
+            searchQuery: '',
+            onlyNew: false,
+            favorites: new Set(),
+            cart: [],
+            // Aktif özelleştirici modal durumu
+            activeProduct: null,
+            activeMaterialId: 'dogal-mese',
+            activeDims: { w: 0, h: 0, d: 0 },
+            activeExtras: new Set()
+        };
+
+        /* ========================================================
+           3. YARDIMCI FONKSİYONLAR
+           ======================================================== */
+        function formatTL(amount) {
+            return new Intl.NumberFormat('tr-TR').format(Math.round(amount)) + ' TL';
+        }
+
+        function getMaterialById(id) {
+            return MATERIALS.find(m => m.id === id) || MATERIALS[0];
+        }
+
+        let toastTimer = null;
+        function showToast(message) {
+            const container = document.getElementById('toastContainer');
+            const text = document.getElementById('toastMessage');
+            text.textContent = message;
+            container.classList.remove('opacity-0', 'translate-y-4');
+            container.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                container.classList.remove('opacity-100', 'translate-y-0');
+                container.classList.add('opacity-0', 'translate-y-4');
+            }, 2600);
+        }
+
+        /* ========================================================
+           4. SVG MOBİLYA & KATEGORİ İLLÜSTRASYON ÜRETİCİLERİ
+           ======================================================== */
+
+        // Kategori kartları için mini oda illüstrasyonları
+        function generateCategorySVG(type) {
+            if (type === 'living') {
+                return `
+                <svg viewBox="0 0 280 180" class="w-full h-full object-cover">
+                    <rect width="280" height="135" fill="#E6DFD5"/>
+                    <rect y="135" width="280" height="45" fill="#CBB89D"/>
+                    <ellipse cx="140" cy="152" rx="95" ry="12" fill="#9E8B73" opacity="0.35"/>
+                    <!-- Çerçeve -->
+                    <rect x="108" y="24" width="64" height="44" rx="3" fill="#FAF7F2" stroke="#8B6542" stroke-width="3"/>
+                    <circle cx="140" cy="46" r="11" fill="#4A523B" opacity="0.65"/>
+                    <!-- Koltuk -->
+                    <rect x="46" y="88" width="188" height="46" rx="10" fill="#F5F0E6" stroke="#DCD2C2" stroke-width="2"/>
+                    <rect x="56" y="74" width="80" height="32" rx="8" fill="#EFE8DC"/>
+                    <rect x="144" y="74" width="80" height="32" rx="8" fill="#EFE8DC"/>
+                    <rect x="42" y="88" width="18" height="46" rx="6" fill="#E7DFD2"/>
+                    <rect x="220" y="88" width="18" height="46" rx="6" fill="#E7DFD2"/>
+                    <rect x="56" y="134" width="7" height="14" rx="2" fill="#7D5A38"/>
+                    <rect x="217" y="134" width="7" height="14" rx="2" fill="#7D5A38"/>
+                    <rect x="64" y="86" width="22" height="20" rx="5" fill="#4A523B" transform="rotate(-8 75 96)"/>
+                    <!-- Sehpa -->
+                    <rect x="94" y="140" width="92" height="8" rx="4" fill="#A67C52"/>
+                    <rect x="106" y="148" width="5" height="14" fill="#7D5A38"/>
+                    <rect x="169" y="148" width="5" height="14" fill="#7D5A38"/>
+                </svg>`;
+            }
+            if (type === 'study') {
+                return `
+                <svg viewBox="0 0 280 180" class="w-full h-full object-cover">
+                    <rect width="280" height="135" fill="#E4E0D8"/>
+                    <rect y="135" width="280" height="45" fill="#C7B69F"/>
+                    <!-- Duvar Rafı -->
+                    <rect x="60" y="34" width="160" height="7" rx="2" fill="#9C7449"/>
+                    <rect x="75" y="16" width="10" height="18" fill="#4A523B"/>
+                    <rect x="88" y="20" width="9" height="14" fill="#C49A6C"/>
+                    <circle cx="195" cy="24" r="9" fill="#5D6B4A"/>
+                    <!-- Çalışma Masası -->
+                    <rect x="48" y="86" width="184" height="10" rx="3" fill="#B5895A"/>
+                    <rect x="58" y="96" width="8" height="54" rx="2" fill="#8B6542"/>
+                    <rect x="214" y="96" width="8" height="54" rx="2" fill="#8B6542"/>
+                    <!-- Laptop -->
+                    <rect x="116" y="62" width="48" height="24" rx="3" fill="#3B3E42"/>
+                    <rect x="108" y="84" width="64" height="3" rx="1" fill="#63666A"/>
+                    <!-- Sandalye -->
+                    <rect x="115" y="102" width="50" height="28" rx="8" fill="#4A523B"/>
+                    <rect x="137" y="130" width="6" height="22" fill="#3A3C3E"/>
+                    <rect x="120" y="150" width="40" height="5" rx="2" fill="#3A3C3E"/>
+                </svg>`;
+            }
+            if (type === 'bedroom') {
+                return `
+                <svg viewBox="0 0 280 180" class="w-full h-full object-cover">
+                    <rect width="280" height="135" fill="#EAE3DA"/>
+                    <rect y="135" width="280" height="45" fill="#C9B7A0"/>
+                    <!-- Yatak Başlığı -->
+                    <rect x="68" y="54" width="144" height="56" rx="10" fill="#B79878"/>
+                    <!-- Yastıklar -->
+                    <rect x="82" y="76" width="52" height="22" rx="7" fill="#FAF8F4"/>
+                    <rect x="146" y="76" width="52" height="22" rx="7" fill="#FAF8F4"/>
+                    <!-- Yatak Gövdesi -->
+                    <rect x="56" y="96" width="168" height="46" rx="8" fill="#F2ECE2" stroke="#DCD3C4" stroke-width="1.5"/>
+                    <rect x="56" y="114" width="168" height="28" rx="6" fill="#4A523B" opacity="0.82"/>
+                    <rect x="64" y="142" width="8" height="12" rx="2" fill="#7D5A38"/>
+                    <rect x="208" y="142" width="8" height="12" rx="2" fill="#7D5A38"/>
+                    <!-- Komodinler -->
+                    <rect x="18" y="104" width="30" height="40" rx="4" fill="#A67C52"/>
+                    <rect x="232" y="104" width="30" height="40" rx="4" fill="#A67C52"/>
+                    <circle cx="33" cy="96" r="7" fill="#F6E9D2"/>
+                    <circle cx="247" cy="96" r="7" fill="#F6E9D2"/>
+                </svg>`;
+            }
+            // Yemek Odası
+            return `
+            <svg viewBox="0 0 280 180" class="w-full h-full object-cover">
+                <rect width="280" height="135" fill="#E8E1D6"/>
+                <rect y="135" width="280" height="45" fill="#C4B097"/>
+                <!-- Sarkıt Lamba -->
+                <line x1="140" y1="0" x2="140" y2="34" stroke="#4A4A4A" stroke-width="2"/>
+                <path d="M116 48 Q140 24 164 48 Z" fill="#D5C7B2"/>
+                <!-- Sandalyeler (Arka) -->
+                <rect x="82" y="76" width="32" height="34" rx="5" fill="#9A7248"/>
+                <rect x="166" y="76" width="32" height="34" rx="5" fill="#9A7248"/>
+                <!-- Yemek Masası -->
+                <rect x="54" y="96" width="172" height="11" rx="4" fill="#B98E62"/>
+                <path d="M72 107 L64 154 L72 154 L80 107 Z" fill="#8B6542"/>
+                <path d="M208 107 L216 154 L208 154 L200 107 Z" fill="#8B6542"/>
+                <!-- Masa Üstü Vazo -->
+                <ellipse cx="140" cy="88" rx="9" ry="9" fill="#4A523B"/>
+            </svg>`;
+        }
+
+        // Dinamik Mobilya SVG Çizici (Hem ürün kartında, hem özelleştirici modalda, hem sepette çalışır)
+        function renderFurnitureSVG(product, options = {}) {
+            const mat = getMaterialById(options.materialId || 'dogal-mese');
+            const dims = options.dims || {
+                w: product.dims.w.default,
+                h: product.dims.h.default,
+                d: product.dims.d.default
+            };
+            const extras = options.extras || new Set();
+            const showDimensions = Boolean(options.showDimensions);
+            const uid = `${product.id}-${Math.random().toString(36).slice(2, 7)}`;
+
+            // Boyut değişimlerine göre görsel oran faktörleri (sınırlandırılmış, estetik)
+            const wScale = 0.85 + ((dims.w - product.dims.w.min) / Math.max(1, product.dims.w.max - product.dims.w.min)) * 0.28;
+            const hScale = 0.88 + ((dims.h - product.dims.h.min) / Math.max(1, product.dims.h.max - product.dims.h.min)) * 0.20;
+
+            const hasMetalLegs = extras.has('metal-legs');
+            const legColor = hasMetalLegs ? '#252628' : mat.dark;
+            const legHighlight = hasMetalLegs ? '#45484C' : mat.main;
+
+            // Ortak Ahşap Dokusu ve Gradyan Tanımları
+            const defs = `
+                <defs>
+                    <linearGradient id="woodMain-${uid}" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stop-color="${mat.light}"/>
+                        <stop offset="55%" stop-color="${mat.main}"/>
+                        <stop offset="100%" stop-color="${mat.dark}"/>
+                    </linearGradient>
+                    <linearGradient id="woodTop-${uid}" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="${mat.light}"/>
+                        <stop offset="100%" stop-color="${mat.main}"/>
+                    </linearGradient>
+                    <pattern id="woodGrain-${uid}" width="40" height="12" patternUnits="userSpaceOnUse">
+                        <path d="M0 4 Q10 2 20 4 T40 4 M0 9 Q15 11 30 9 T40 9" stroke="${mat.grain}" stroke-width="0.7" fill="none" opacity="0.24"/>
+                    </pattern>
+                    <filter id="softShadow-${uid}" x="-15%" y="-10%" width="130%" height="130%">
+                        <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#2C2C2C" flood-opacity="0.14"/>
+                    </filter>
+                </defs>
+            `;
+
+            // Ölçü Çizgisi Yardımcı Fonksiyonu (Modalda canlı cm gösterir)
+            const renderDimGuides = (x1, x2, yBottom, yTop, xRight) => {
+                if (!showDimensions) return '';
+                const midX = (x1 + x2) / 2;
+                const midY = (yTop + yBottom) / 2;
+                return `
+                    <g font-family="Plus Jakarta Sans, sans-serif" font-size="11" font-weight="700" fill="#4A523B">
+                        <!-- Genişlik Çizgisi (Alt) -->
+                        <line x1="${x1}" y1="${yBottom + 20}" x2="${x2}" y2="${yBottom + 20}" stroke="#4A523B" stroke-width="1.3" stroke-dasharray="3 2"/>
+                        <line x1="${x1}" y1="${yBottom + 14}" x2="${x1}" y2="${yBottom + 26}" stroke="#4A523B" stroke-width="1.5"/>
+                        <line x1="${x2}" y1="${yBottom + 14}" x2="${x2}" y2="${yBottom + 26}" stroke="#4A523B" stroke-width="1.5"/>
+                        <rect x="${midX - 30}" y="${yBottom + 10}" width="60" height="20" rx="10" fill="#FAF9F6" stroke="#4A523B" stroke-width="1"/>
+                        <text x="${midX}" y="${yBottom + 24}" text-anchor="middle">${dims.w} cm</text>
+
+                        <!-- Yükseklik Çizgisi (Sol) -->
+                        <line x1="${x1 - 22}" y1="${yTop}" x2="${x1 - 22}" y2="${yBottom}" stroke="#4A523B" stroke-width="1.3" stroke-dasharray="3 2"/>
+                        <line x1="${x1 - 28}" y1="${yTop}" x2="${x1 - 16}" y2="${yTop}" stroke="#4A523B" stroke-width="1.5"/>
+                        <line x1="${x1 - 28}" y1="${yBottom}" x2="${x1 - 16}" y2="${yBottom}" stroke="#4A523B" stroke-width="1.5"/>
+                        <rect x="${x1 - 50}" y="${midY - 10}" width="54" height="20" rx="10" fill="#FAF9F6" stroke="#4A523B" stroke-width="1"/>
+                        <text x="${x1 - 23}" y="${midY + 4}" text-anchor="middle">${dims.h} cm</text>
+
+                        <!-- Derinlik Rozeti (Sağ Üst) -->
+                        <rect x="${xRight - 24}" y="${yTop - 24}" width="66" height="20" rx="10" fill="#EEF0EA" stroke="#4A523B" stroke-width="0.8"/>
+                        <text x="${xRight + 9}" y="${yTop - 10}" text-anchor="middle" font-size="10">D: ${dims.d} cm</text>
+                    </g>
+                `;
+            };
+
+            let body = '';
+            const cx = 200;
+
+            /* ---------- 1. DOĞAL MEŞE YEMEK MASASI ---------- */
+            if (product.svgType === 'dining-table') {
+                const tw = 220 * wScale;
+                const th = 98 * hScale;
+                const x1 = cx - tw / 2;
+                const x2 = cx + tw / 2;
+                const yTop = 195 - th;
+                const yBottom = 212;
+                const hasExtension = extras.has('extension');
+                const hasOil = extras.has('natural-oil');
+
+                body = `
+                    <ellipse cx="${cx}" cy="${yBottom + 2}" rx="${tw * 0.46}" ry="10" fill="#2C2C2C" opacity="0.12"/>
+                    <g filter="url(#softShadow-${uid})">
+                        <!-- Arka Ayaklar -->
+                        <path d="M${x1 + 36} ${yTop + 20} L${x1 + 26} ${yBottom - 10} L${x1 + 36} ${yBottom - 10} L${x1 + 46} ${yTop + 20} Z" fill="${legColor}" opacity="0.78"/>
+                        <path d="M${x2 - 36} ${yTop + 20} L${x2 - 26} ${yBottom - 10} L${x2 - 36} ${yBottom - 10} L${x2 - 46} ${yTop + 20} Z" fill="${legColor}" opacity="0.78"/>
+                        <!-- Alt Kasa -->
+                        <rect x="${x1 + 18}" y="${yTop + 20}" width="${tw - 36}" height="12" rx="2" fill="${mat.dark}"/>
+                        <!-- Ön Ayaklar -->
+                        <path d="M${x1 + 24} ${yTop + 22} L${x1 + 12} ${yBottom} L${x1 + 24} ${yBottom} L${x1 + 36} ${yTop + 22} Z" fill="${legHighlight}"/>
+                        <path d="M${x2 - 24} ${yTop + 22} L${x2 - 12} ${yBottom} L${x2 - 24} ${yBottom} L${x2 - 36} ${yTop + 22} Z" fill="${legHighlight}"/>
+                        <!-- Masa Üst Yüzeyi (3D Perspektif) -->
+                        <polygon points="${x1 + 16},${yTop} ${x2 - 16},${yTop} ${x2},${yTop + 18} ${x1},${yTop + 18}" fill="url(#woodTop-${uid})"/>
+                        <polygon points="${x1 + 16},${yTop} ${x2 - 16},${yTop} ${x2},${yTop + 18} ${x1},${yTop + 18}" fill="url(#woodGrain-${uid})"/>
+                        <!-- Masa Ön Kenarı -->
+                        <rect x="${x1}" y="${yTop + 18}" width="${tw}" height="10" rx="2" fill="url(#woodMain-${uid})"/>
+                        ${hasExtension ? `
+                            <!-- Açılır Uzatma Birleşim Çizgisi -->
+                            <line x1="${cx - 18}" y1="${yTop}" x2="${cx - 22}" y2="${yTop + 28}" stroke="${mat.dark}" stroke-width="1.4" stroke-dasharray="3 2"/>
+                            <line x1="${cx + 18}" y1="${yTop}" x2="${cx + 22}" y2="${yTop + 28}" stroke="${mat.dark}" stroke-width="1.4" stroke-dasharray="3 2"/>
+                        ` : ''}
+                        ${hasOil ? `
+                            <!-- Doğal Yağ Parlaklık Işıltısı -->
+                            <polygon points="${x1 + 40},${yTop + 3} ${x1 + 110},${yTop + 3} ${x1 + 92},${yTop + 15} ${x1 + 26},${yTop + 15}" fill="#FFFFFF" opacity="0.22"/>
+                        ` : ''}
+                    </g>
+                    ${renderDimGuides(x1, x2, yBottom, yTop, x2 - 20)}
+                `;
+            }
+
+            /* ---------- 2. MODERN KİTAPLIK ---------- */
+            else if (product.svgType === 'bookshelf') {
+                const bw = 152 * wScale;
+                const bh = 186 * hScale;
+                const x1 = cx - bw / 2;
+                const x2 = cx + bw / 2;
+                const yBottom = 232;
+                const yTop = yBottom - bh;
+                const shelfCount = extras.has('extra-shelf') ? 5 : 4;
+                const hasCabinet = extras.has('bottom-cabinet');
+                const frameColor = hasMetalLegs ? '#252628' : mat.dark;
+
+                let shelvesSVG = '';
+                const usableH = bh - 12;
+                const step = usableH / shelfCount;
+
+                for (let i = 1; i < shelfCount; i++) {
+                    const sy = yTop + i * step;
+                    shelvesSVG += `
+                        <rect x="${x1 + 5}" y="${sy}" width="${bw - 10}" height="8" fill="url(#woodMain-${uid})"/>
+                        <rect x="${x1 + 5}" y="${sy}" width="${bw - 10}" height="8" fill="url(#woodGrain-${uid})"/>
+                    `;
+                }
+
+                // Dekoratif kitaplar (üst raflarda)
+                const bookY1 = yTop + step - 24;
+                const bookY2 = yTop + step * 2 - 22;
+
+                body = `
+                    <ellipse cx="${cx}" cy="${yBottom + 3}" rx="${bw * 0.52}" ry="8" fill="#2C2C2C" opacity="0.12"/>
+                    <g filter="url(#softShadow-${uid})">
+                        <!-- Arka Gölge Panel -->
+                        <rect x="${x1 + 6}" y="${yTop + 6}" width="${bw - 12}" height="${bh - 14}" fill="#EFECE6" opacity="0.65"/>
+                        <!-- Çapraz Destek (Metal veya Ahşap) -->
+                        <line x1="${x1 + 8}" y1="${yTop + 10}" x2="${x2 - 8}" y2="${yBottom - 16}" stroke="${frameColor}" stroke-width="2" opacity="0.22"/>
+                        <line x1="${x2 - 8}" y1="${yTop + 10}" x2="${x1 + 8}" y2="${yBottom - 16}" stroke="${frameColor}" stroke-width="2" opacity="0.22"/>
+                        <!-- Raflar -->
+                        <rect x="${x1}" y="${yTop}" width="${bw}" height="9" rx="2" fill="url(#woodMain-${uid})"/>
+                        ${shelvesSVG}
+                        <rect x="${x1}" y="${yBottom - 16}" width="${bw}" height="9" rx="2" fill="url(#woodMain-${uid})"/>
+                        <!-- Dekoratif Objeler -->
+                        <rect x="${x1 + 18}" y="${bookY1}" width="8" height="24" rx="1" fill="#4A523B"/>
+                        <rect x="${x1 + 28}" y="${bookY1 + 4}" width="7" height="20" rx="1" fill="#8B6542"/>
+                        <rect x="${x1 + 37}" y="${bookY1 + 2}" width="8" height="22" rx="1" fill="#D5C5AE"/>
+                        <circle cx="${x2 - 28}" cy="${bookY1 + 14}" r="10" fill="#5D6B4A" opacity="0.85"/>
+                        <rect x="${x2 - 48}" y="${bookY2}" width="9" height="22" rx="1" fill="#4A523B" opacity="0.8"/>
+                        <rect x="${x2 - 37}" y="${bookY2 + 3}" width="8" height="19" rx="1" fill="#C49A6C"/>
+                        ${hasCabinet ? `
+                            <!-- Alt Kapaklı Dolap Modülü -->
+                            <rect x="${x1 + 7}" y="${yBottom - step - 6}" width="${bw - 14}" height="${step - 8}" rx="2" fill="url(#woodMain-${uid})" stroke="${mat.dark}" stroke-width="1"/>
+                            <rect x="${x1 + 7}" y="${yBottom - step - 6}" width="${bw - 14}" height="${step - 8}" rx="2" fill="url(#woodGrain-${uid})"/>
+                            <line x1="${cx}" y1="${yBottom - step - 6}" x2="${cx}" y2="${yBottom - 14}" stroke="${mat.dark}" stroke-width="1.5"/>
+                            <rect x="${cx - 10}" y="${yBottom - step / 2 - 14}" width="3.5" height="12" rx="1.5" fill="${frameColor}"/>
+                            <rect x="${cx + 6.5}" y="${yBottom - step / 2 - 14}" width="3.5" height="12" rx="1.5" fill="${frameColor}"/>
+                        ` : ''}
+                        <!-- Yan Dikmeler -->
+                        <rect x="${x1}" y="${yTop}" width="7" height="${bh}" rx="2" fill="${frameColor}"/>
+                        <rect x="${x2 - 7}" y="${yTop}" width="7" height="${bh}" rx="2" fill="${frameColor}"/>
+                    </g>
+                    ${renderDimGuides(x1, x2, yBottom, yTop, x2 - 14)}
+                `;
+            }
+
+            /* ---------- 3. ÇOK AMAÇLI GARDIROP ---------- */
+            else if (product.svgType === 'wardrobe') {
+                const gw = 178 * wScale;
+                const gh = 188 * hScale;
+                const x1 = cx - gw / 2;
+                const x2 = cx + gw / 2;
+                const yBottom = 232;
+                const yTop = yBottom - gh;
+                const doorW = (gw - 12) / 3;
+                const hasMirror = extras.has('mirror-door');
+                const hasDrawer = extras.has('extra-drawer');
+                const hasSoftClose = extras.has('soft-close');
+
+                body = `
+                    <ellipse cx="${cx}" cy="${yBottom + 3}" rx="${gw * 0.52}" ry="9" fill="#2C2C2C" opacity="0.13"/>
+                    <g filter="url(#softShadow-${uid})">
+                        <!-- Ana Gövde -->
+                        <rect x="${x1}" y="${yTop}" width="${gw}" height="${gh - 8}" rx="4" fill="${mat.dark}"/>
+                        <!-- Baza -->
+                        <rect x="${x1 + 4}" y="${yBottom - 10}" width="${gw - 8}" height="10" rx="2" fill="${mat.dark}"/>
+
+                        <!-- 3 Kapak -->
+                        <rect x="${x1 + 4}" y="${yTop + 4}" width="${doorW - 2}" height="${gh - 18}" rx="2" fill="url(#woodMain-${uid})"/>
+                        <rect x="${x1 + 4}" y="${yTop + 4}" width="${doorW - 2}" height="${gh - 18}" rx="2" fill="url(#woodGrain-${uid})"/>
+
+                        <!-- Orta Kapak (Ayna veya Ahşap) -->
+                        ${hasMirror ? `
+                            <rect x="${x1 + 6 + doorW}" y="${yTop + 4}" width="${doorW - 2}" height="${gh - 18}" rx="2" fill="#DCE6EB" stroke="${mat.main}" stroke-width="3"/>
+                            <polygon points="${x1 + 10 + doorW},${yTop + 8} ${x1 + 32 + doorW},${yTop + 8} ${x1 + 10 + doorW},${yTop + 65}" fill="#FFFFFF" opacity="0.55"/>
+                            <polygon points="${x1 + 10 + doorW},${yTop + 82} ${x1 + 46 + doorW},${yTop + 8} ${x1 + 54 + doorW},${yTop + 8} ${x1 + 10 + doorW},${yTop + 98}" fill="#FFFFFF" opacity="0.35"/>
+                        ` : `
+                            <rect x="${x1 + 6 + doorW}" y="${yTop + 4}" width="${doorW - 2}" height="${gh - 18}" rx="2" fill="url(#woodMain-${uid})"/>
+                            <rect x="${x1 + 6 + doorW}" y="${yTop + 4}" width="${doorW - 2}" height="${gh - 18}" rx="2" fill="url(#woodGrain-${uid})"/>
+                        `}
+
+                        <!-- Sağ Kapak -->
+                        <rect x="${x1 + 8 + doorW * 2}" y="${yTop + 4}" width="${doorW - 2}" height="${gh - 18}" rx="2" fill="url(#woodMain-${uid})"/>
+                        <rect x="${x1 + 8 + doorW * 2}" y="${yTop + 4}" width="${doorW - 2}" height="${gh - 18}" rx="2" fill="url(#woodGrain-${uid})"/>
+
+                        ${hasDrawer ? `
+                            <!-- Sağ Alt 3'lü Çekmece Görünümü -->
+                            <rect x="${x1 + 8 + doorW * 2}" y="${yBottom - 68}" width="${doorW - 2}" height="18" rx="1.5" fill="${mat.light}" stroke="${mat.dark}" stroke-width="1"/>
+                            <rect x="${x1 + 8 + doorW * 2}" y="${yBottom - 48}" width="${doorW - 2}" height="18" rx="1.5" fill="${mat.light}" stroke="${mat.dark}" stroke-width="1"/>
+                            <rect x="${x1 + 8 + doorW * 2}" y="${yBottom - 28}" width="${doorW - 2}" height="18" rx="1.5" fill="${mat.light}" stroke="${mat.dark}" stroke-width="1"/>
+                            <line x1="${x1 + 16 + doorW * 2}" y1="${yBottom - 59}" x2="${x1 + doorW * 3 - 10}" y2="${yBottom - 59}" stroke="${mat.dark}" stroke-width="2" stroke-linecap="round"/>
+                            <line x1="${x1 + 16 + doorW * 2}" y1="${yBottom - 39}" x2="${x1 + doorW * 3 - 10}" y2="${yBottom - 39}" stroke="${mat.dark}" stroke-width="2" stroke-linecap="round"/>
+                            <line x1="${x1 + 16 + doorW * 2}" y1="${yBottom - 19}" x2="${x1 + doorW * 3 - 10}" y2="${yBottom - 19}" stroke="${mat.dark}" stroke-width="2" stroke-linecap="round"/>
+                        ` : ''}
+
+                        <!-- Uzun Minimalist Kulplar -->
+                        <rect x="${x1 + doorW - 6}" y="${yTop + gh * 0.38}" width="3.5" height="38" rx="1.8" fill="#2C2C2C" opacity="0.7"/>
+                        <rect x="${x1 + doorW + 10}" y="${yTop + gh * 0.38}" width="3.5" height="38" rx="1.8" fill="#2C2C2C" opacity="0.7"/>
+                        <rect x="${x1 + doorW * 2 + 12}" y="${yTop + gh * 0.38}" width="3.5" height="38" rx="1.8" fill="#2C2C2C" opacity="0.7"/>
+
+                        ${hasSoftClose ? `
+                            <!-- Frenli Sistem Rozet İkonu -->
+                            <circle cx="${x2 - 14}" cy="${yTop + 16}" r="7" fill="#4A523B"/>
+                            <path d="M${x2 - 17} ${yTop + 16} L${x2 - 15} ${yTop + 18} L${x2 - 11} ${yTop + 14}" stroke="#FFF" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+                        ` : ''}
+                    </g>
+                    ${renderDimGuides(x1, x2, yBottom, yTop, x2 - 16)}
+                `;
+            }
+
+            /* ---------- 4. RETRO AHŞAP TV ÜNİTESİ ---------- */
+            else if (product.svgType === 'tv-unit') {
+                const uw = 230 * wScale;
+                const uh = 78 * hScale;
+                const x1 = cx - uw / 2;
+                const x2 = cx + uw / 2;
+                const yBottom = 216;
+                const yTop = yBottom - uh;
+                const bodyH = uh - 26;
+                const hasCable = extras.has('cable-channel');
+                const hasSoftClose = extras.has('soft-close');
+
+                body = `
+                    <!-- Arka Planda Minimal TV Silüeti (Ölçek Hissi İçin) -->
+                    <rect x="${cx - 64}" y="${yTop - 76}" width="128" height="68" rx="4" fill="#2C2E31" opacity="0.9"/>
+                    <rect x="${cx - 60}" y="${yTop - 72}" width="120" height="60" rx="2" fill="#3C4045"/>
+                    <rect x="${cx - 8}" y="${yTop - 8}" width="16" height="8" fill="#2C2E31"/>
+                    <rect x="${cx - 28}" y="${yTop - 2}" width="56" height="3" rx="1.5" fill="#2C2E31"/>
+
+                    <ellipse cx="${cx}" cy="${yBottom + 2}" rx="${uw * 0.48}" ry="8" fill="#2C2C2C" opacity="0.12"/>
+                    <g filter="url(#softShadow-${uid})">
+                        <!-- Retro Açılı Ayaklar -->
+                        <path d="M${x1 + 22} ${yTop + bodyH} L${x1 + 14} ${yBottom} L${x1 + 22} ${yBottom} L${x1 + 30} ${yTop + bodyH} Z" fill="${legColor}"/>
+                        <path d="M${x2 - 22} ${yTop + bodyH} L${x2 - 14} ${yBottom} L${x2 - 22} ${yBottom} L${x2 - 30} ${yTop + bodyH} Z" fill="${legColor}"/>
+                        <rect x="${cx - 3.5}" y="${yTop + bodyH}" width="7" height="${yBottom - (yTop + bodyH) - 2}" fill="${legColor}" opacity="0.8"/>
+
+                        <!-- Ana Ünite Gövdesi -->
+                        <rect x="${x1}" y="${yTop}" width="${uw}" height="${bodyH}" rx="6" fill="url(#woodMain-${uid})"/>
+                        <rect x="${x1}" y="${yTop}" width="${uw}" height="${bodyH}" rx="6" fill="url(#woodGrain-${uid})"/>
+
+                        <!-- Sol ve Sağ Kapaklar -->
+                        <rect x="${x1 + 6}" y="${yTop + 6}" width="${uw * 0.30}" height="${bodyH - 12}" rx="3" fill="${mat.light}" stroke="${mat.dark}" stroke-width="1"/>
+                        <rect x="${x2 - uw * 0.30 - 6}" y="${yTop + 6}" width="${uw * 0.30}" height="${bodyH - 12}" rx="3" fill="${mat.light}" stroke="${mat.dark}" stroke-width="1"/>
+                        <!-- Kulplar -->
+                        <circle cx="${x1 + uw * 0.30 - 4}" cy="${yTop + bodyH / 2}" r="3" fill="${legColor}"/>
+                        <circle cx="${x2 - uw * 0.30 + 4}" cy="${yTop + bodyH / 2}" r="3" fill="${legColor}"/>
+
+                        <!-- Orta Açık Raf -->
+                        <rect x="${x1 + uw * 0.33}" y="${yTop + 6}" width="${uw * 0.34}" height="${bodyH - 12}" rx="2" fill="${mat.dark}" opacity="0.72"/>
+                        <rect x="${x1 + uw * 0.33}" y="${yTop + bodyH / 2 - 2}" width="${uw * 0.34}" height="5" fill="${mat.main}"/>
+
+                        ${hasCable ? `
+                            <!-- Gizli Kablo Kanalı Deliği -->
+                            <circle cx="${cx}" cy="${yTop + bodyH * 0.28}" r="5.5" fill="#1F2022" stroke="#6B7075" stroke-width="1.5"/>
+                        ` : ''}
+                        ${hasSoftClose ? `
+                            <circle cx="${x2 - 14}" cy="${yTop + 14}" r="5.5" fill="#4A523B"/>
+                        ` : ''}
+                    </g>
+                    ${renderDimGuides(x1, x2, yBottom, yTop, x2 - 18)}
+                `;
+            }
+
+            /* ---------- 5. MİNİMALİST ÇALIŞMA MASASI ---------- */
+            else if (product.svgType === 'study-desk') {
+                const dw = 212 * wScale;
+                const dh = 104 * hScale;
+                const x1 = cx - dw / 2;
+                const x2 = cx + dw / 2;
+                const yBottom = 218;
+                const yTop = yBottom - dh;
+                const hasDrawer = extras.has('extra-drawer');
+                const hasCable = extras.has('cable-channel');
+
+                body = `
+                    <ellipse cx="${cx}" cy="${yBottom + 2}" rx="${dw * 0.47}" ry="9" fill="#2C2C2C" opacity="0.12"/>
+                    <g filter="url(#softShadow-${uid})">
+                        <!-- Ayaklar -->
+                        <rect x="${x1 + 14}" y="${yTop + 16}" width="10" height="${dh - 16}" rx="2" fill="${legColor}"/>
+                        <rect x="${x2 - 24}" y="${yTop + 16}" width="10" height="${dh - 16}" rx="2" fill="${legColor}"/>
+                        ${hasMetalLegs ? `
+                            <!-- Metal Çapraz Bar -->
+                            <rect x="${x1 + 14}" y="${yBottom - 16}" width="${dw - 28}" height="4" fill="#252628" opacity="0.8"/>
+                        ` : ''}
+
+                        <!-- Masa Alt Çerçeve ve İnce Kalem Çekmecesi -->
+                        <rect x="${x1 + 24}" y="${yTop + 16}" width="${dw - 48}" height="18" fill="${mat.main}" stroke="${mat.dark}" stroke-width="1"/>
+                        <line x1="${cx - 18}" y1="${yTop + 25}" x2="${cx + 18}" y2="${yTop + 25}" stroke="${mat.dark}" stroke-width="2.5" stroke-linecap="round"/>
+
+                        ${hasDrawer ? `
+                            <!-- Sağ Tarafta Ekstra 2'li Çekmece Keson -->
+                            <rect x="${x2 - 74}" y="${yTop + 16}" width="54" height="58" rx="2" fill="url(#woodMain-${uid})" stroke="${mat.dark}" stroke-width="1.2"/>
+                            <line x1="${x2 - 74}" y1="${yTop + 45}" x2="${x2 - 20}" y2="${yTop + 45}" stroke="${mat.dark}" stroke-width="1.2"/>
+                            <rect x="${x2 - 55}" y="${yTop + 28}" width="16" height="3.5" rx="1.5" fill="${legColor}"/>
+                            <rect x="${x2 - 55}" y="${yTop + 57}" width="16" height="3.5" rx="1.5" fill="${legColor}"/>
+                        ` : ''}
+
+                        <!-- Masa Üst Tablası -->
+                        <polygon points="${x1 + 10},${yTop} ${x2 - 10},${yTop} ${x2},${yTop + 12} ${x1},${yTop + 12}" fill="url(#woodTop-${uid})"/>
+                        <rect x="${x1}" y="${yTop + 12}" width="${dw}" height="8" rx="2" fill="url(#woodMain-${uid})"/>
+                        <rect x="${x1}" y="${yTop + 12}" width="${dw}" height="8" rx="2" fill="url(#woodGrain-${uid})"/>
+
+                        ${hasCable ? `
+                            <!-- Entegre Kablo Kanalı & Priz Kutusu -->
+                            <rect x="${cx - 18}" y="${yTop + 3}" width="36" height="6" rx="2" fill="#2C2E31"/>
+                            <circle cx="${cx - 8}" cy="${yTop + 6}" r="1.5" fill="#9CA3AF"/>
+                            <circle cx="${cx + 8}" cy="${yTop + 6}" r="1.5" fill="#9CA3AF"/>
+                        ` : ''}
+                    </g>
+                    ${renderDimGuides(x1, x2, yBottom, yTop, x2 - 18)}
+                `;
+            }
+
+            /* ---------- 6. MODÜLER KOLTUK TAKIMI ---------- */
+            else {
+                const sw = 230 * wScale;
+                const sh = 104 * hScale;
+                const x1 = cx - sw / 2;
+                const x2 = cx + sw / 2;
+                const yBottom = 216;
+                const yTop = yBottom - sh;
+                const hasLinen = extras.has('linen-fabric');
+                const hasOttoman = extras.has('ottoman-module');
+                const fabricMain = hasLinen ? '#EDE6DA' : '#F4F1EA';
+                const fabricDark = hasLinen ? '#D8CEBC' : '#DFD9CE';
+
+                body = `
+                    <ellipse cx="${cx}" cy="${yBottom + 4}" rx="${sw * 0.50}" ry="10" fill="#2C2C2C" opacity="0.13"/>
+                    <g filter="url(#softShadow-${uid})">
+                        <!-- Ayaklar -->
+                        <rect x="${x1 + 18}" y="${yBottom - 18}" width="9" height="18" rx="2" fill="${legColor}"/>
+                        <rect x="${x2 - 27}" y="${yBottom - 18}" width="9" height="18" rx="2" fill="${legColor}"/>
+                        <rect x="${cx - 4}" y="${yBottom - 18}" width="8" height="16" rx="2" fill="${legColor}"/>
+
+                        <!-- Ahşap Baza (Seçilen ahşap malzemesi doğrudan burada parlar) -->
+                        <rect x="${x1 + 4}" y="${yBottom - 32}" width="${sw - 8}" height="16" rx="4" fill="url(#woodMain-${uid})"/>
+                        <rect x="${x1 + 4}" y="${yBottom - 32}" width="${sw - 8}" height="16" rx="4" fill="url(#woodGrain-${uid})"/>
+
+                        <!-- Sırt Minderleri -->
+                        <rect x="${x1 + 22}" y="${yTop}" width="${(sw - 48) / 2}" height="${sh * 0.56}" rx="12" fill="${fabricDark}" stroke="#CFC6B8" stroke-width="1.2"/>
+                        <rect x="${cx + 2}" y="${yTop}" width="${(sw - 48) / 2}" height="${sh * 0.56}" rx="12" fill="${fabricDark}" stroke="#CFC6B8" stroke-width="1.2"/>
+
+                        <!-- Oturma Minderleri -->
+                        <rect x="${x1 + 20}" y="${yBottom - 62}" width="${(sw - 44) / 2}" height="32" rx="9" fill="${fabricMain}" stroke="#D5CCBE" stroke-width="1.2"/>
+                        <rect x="${cx + 2}" y="${yBottom - 62}" width="${(sw - 44) / 2}" height="32" rx="9" fill="${fabricMain}" stroke="#D5CCBE" stroke-width="1.2"/>
+
+                        <!-- Kolçaklar -->
+                        <rect x="${x1}" y="${yTop + 26}" width="24" height="${sh - 46}" rx="9" fill="${fabricMain}" stroke="#D5CCBE" stroke-width="1.2"/>
+                        <rect x="${x2 - 24}" y="${yTop + 26}" width="24" height="${sh - 46}" rx="9" fill="${fabricMain}" stroke="#D5CCBE" stroke-width="1.2"/>
+
+                        <!-- Kırlentler -->
+                        <rect x="${x1 + 28}" y="${yTop + 18}" width="28" height="26" rx="6" fill="#4A523B" opacity="0.88" transform="rotate(-7 ${x1 + 42} ${yTop + 31})"/>
+                        <rect x="${x2 - 56}" y="${yTop + 18}" width="28" height="26" rx="6" fill="${mat.main}" opacity="0.85" transform="rotate(8 ${x2 - 42} ${yTop + 31})"/>
+
+                        ${hasOttoman ? `
+                            <!-- Uzanma Pufu (Şezlong Modülü) -->
+                            <rect x="${x2 - 78}" y="${yBottom - 44}" width="74" height="24" rx="8" fill="${fabricMain}" stroke="#CFC6B8" stroke-width="1.4"/>
+                            <rect x="${x2 - 75}" y="${yBottom - 20}" width="68" height="10" rx="3" fill="url(#woodMain-${uid})"/>
+                            <rect x="${x2 - 70}" y="${yBottom - 10}" width="7" height="10" rx="1.5" fill="${legColor}"/>
+                            <rect x="${x2 - 18}" y="${yBottom - 10}" width="7" height="10" rx="1.5" fill="${legColor}"/>
+                        ` : ''}
+                    </g>
+                    ${renderDimGuides(x1, x2, yBottom, yTop, x2 - 18)}
+                `;
+            }
+
+            return `
+                <svg viewBox="0 0 400 270" class="w-full h-full max-h-[300px] select-none" role="img" aria-label="${product.name}">
+                    ${defs}
+                    ${body}
+                </svg>
+            `;
+        }
+
+        /* ========================================================
+           5. SAYFA BÖLÜMLERİNİ RENDER ETME
+           ======================================================== */
+
+        function renderCategories() {
+            const grid = document.getElementById('categoryGrid');
+            grid.innerHTML = CATEGORIES.map(cat => {
+                const isActive = state.selectedCategory === cat.name;
+                return `
+                    <button
+                        type="button"
+                        onclick="selectCategory('${cat.name}')"
+                        class="group relative rounded-2xl overflow-hidden text-left bg-cream border-2 transition-all duration-300 shadow-card hover:shadow-soft hover:-translate-y-1 ${isActive ? 'border-olive ring-4 ring-olive/15' : 'border-transparent hover:border-cream-dark'}"
+                    >
+                        <div class="aspect-[4/3] w-full overflow-hidden bg-cream">
+                            <div class="w-full h-full transition-transform duration-500 group-hover:scale-105">
+                                ${generateCategorySVG(cat.type)}
+                            </div>
+                        </div>
+                        <div class="absolute inset-x-0 top-0 bg-gradient-to-b from-black/50 via-black/20 to-transparent p-3.5 sm:p-4">
+                            <span class="block text-white font-bold text-sm sm:text-base drop-shadow-sm">${cat.name}</span>
+                            <span class="block text-white/85 text-[11px] sm:text-xs">${cat.subtitle}</span>
+                        </div>
+                        ${isActive ? `
+                            <span class="absolute bottom-3 right-3 bg-olive text-white text-[10px] font-bold px-2.5 py-1 rounded-full shadow">
+                                Seçili
+                            </span>
+                        ` : ''}
+                    </button>
+                `;
+            }).join('');
+
+            // Hızlı filtre sekmelerini de güncelle
+            const tabs = document.getElementById('filterTabs');
+            const tabList = ['Tümü', ...CATEGORIES.map(c => c.name)];
+            tabs.innerHTML = tabList.map(name => {
+                const active = state.selectedCategory === name && !state.onlyNew;
+                return `
+                    <button
+                        type="button"
+                        onclick="selectCategory('${name}')"
+                        class="whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold transition-all ${active ? 'bg-olive text-white shadow-sm' : 'bg-cream text-ink-muted hover:bg-cream-dark/70 hover:text-ink'}"
+                    >
+                        ${name}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function renderProducts() {
+            const grid = document.getElementById('productGrid');
+            const emptyState = document.getElementById('emptyState');
+            const activePill = document.getElementById('activeFilterPill');
+            const activePillText = document.getElementById('activeFilterText');
+
+            // Filtreleme
+            const filtered = PRODUCTS.filter(p => {
+                const matchCategory = state.selectedCategory === 'Tümü' || p.category === state.selectedCategory;
+                const matchNew = !state.onlyNew || p.isNew;
+                const q = state.searchQuery.trim().toLocaleLowerCase('tr-TR');
+                const matchSearch = !q ||
+                    p.name.toLocaleLowerCase('tr-TR').includes(q) ||
+                    p.category.toLocaleLowerCase('tr-TR').includes(q) ||
+                    p.badge.toLocaleLowerCase('tr-TR').includes(q);
+                return matchCategory && matchNew && matchSearch;
+            });
+
+            // Aktif filtre rozeti
+            const activeLabels = [];
+            if (state.selectedCategory !== 'Tümü') activeLabels.push(state.selectedCategory);
+            if (state.onlyNew) activeLabels.push('Yeni Gelenler');
+            if (state.searchQuery.trim()) activeLabels.push(`"${state.searchQuery.trim()}"`);
+
+            if (activeLabels.length > 0) {
+                activePillText.textContent = activeLabels.join(' • ');
+                activePill.classList.remove('hidden');
+            } else {
+                activePill.classList.add('hidden');
+            }
+
+            if (filtered.length === 0) {
+                grid.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            grid.innerHTML = filtered.map(product => {
+                const isFav = state.favorites.has(product.id);
+                return `
+                    <article
+                        onclick="openCustomizerModal('${product.id}')"
+                        class="group cursor-pointer bg-white rounded-3xl border border-cream-dark/70 shadow-card hover:shadow-soft hover:border-olive/35 transition-all duration-300 flex flex-col overflow-hidden hover:-translate-y-1"
+                    >
+                        <!-- Ürün Görsel Alanı -->
+                        <div class="relative bg-gradient-to-b from-cream/55 to-cream p-5 pt-11 aspect-[4/3] flex items-center justify-center overflow-hidden">
+                            <!-- Sol Üst: Favori İkonu -->
+                            <button
+                                type="button"
+                                onclick="event.stopPropagation(); toggleFavorite('${product.id}')"
+                                aria-label="Favorilere ekle"
+                                class="absolute top-3.5 left-3.5 z-10 w-9 h-9 rounded-full bg-white/90 hover:bg-white shadow-sm flex items-center justify-center transition-transform active:scale-90"
+                            >
+                                <svg class="w-4 h-4 ${isFav ? 'text-rose-500 fill-rose-500' : 'text-ink-muted'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
+                                </svg>
+                            </button>
+
+                            <!-- Sağ Üst: Kişiselleştirme Rozeti -->
+                            <span class="absolute top-3.5 right-3.5 z-10 bg-olive/90 backdrop-blur-sm text-white text-[11px] font-semibold px-3 py-1 rounded-full shadow-sm">
+                                ${product.badge}
+                            </span>
+
+                            <!-- SVG Önizleme -->
+                            <div class="w-full h-full flex items-center justify-center transition-transform duration-500 group-hover:scale-105">
+                                ${renderFurnitureSVG(product, { materialId: 'dogal-mese', showDimensions: false })}
+                            </div>
+                        </div>
+
+                        <!-- Ürün Bilgi Alanı -->
+                        <div class="p-5 sm:p-6 flex-1 flex flex-col justify-between">
+                            <div>
+                                <div class="flex items-center justify-between gap-2 mb-1.5">
+                                    <span class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">${product.category}</span>
+                                    <!-- Mevcut Ahşap Seçenekleri Mini Önizleme -->
+                                    <div class="flex items-center -space-x-1" title="5 farklı malzeme seçeneği">
+                                        ${MATERIALS.map(m => `<span class="w-3.5 h-3.5 rounded-full border border-white shadow-xs" style="background:${m.swatchBg}"></span>`).join('')}
+                                    </div>
+                                </div>
+                                <h3 class="text-lg font-bold text-ink group-hover:text-olive transition-colors">
+                                    ${product.name}
+                                </h3>
+                                <p class="text-sm text-ink-muted mt-1">
+                                    <span class="font-bold text-ink text-base">${formatTL(product.basePrice)}</span>'den itibaren
+                                </p>
+                            </div>
+
+                            <div class="mt-5 pt-4 border-t border-cream flex items-center justify-between gap-3">
+                                <span class="text-xs text-ink-muted font-medium">Ölçü & ahşap seçilebilir</span>
+                                <button
+                                    type="button"
+                                    onclick="event.stopPropagation(); openCustomizerModal('${product.id}')"
+                                    class="bg-olive group-hover:bg-olive-hover text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition-colors shadow-xs"
+                                >
+                                    İncele
+                                </button>
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+        }
+
+        /* ========================================================
+           6. FİLTRELEME VE ARAMA KONTROLLERİ
+           ======================================================== */
+        function selectCategory(categoryName) {
+            state.selectedCategory = categoryName;
+            state.onlyNew = false;
+            renderCategories();
+            renderProducts();
+        }
+
+        function filterBadge(type) {
+            if (type === 'yeni') {
+                state.selectedCategory = 'Tümü';
+                state.onlyNew = true;
+                renderCategories();
+                renderProducts();
+            }
+        }
+
+        function handleSearch(value) {
+            state.searchQuery = value;
+            // Masaüstü ve mobil arama alanlarını senkron tut
+            const desktopInput = document.getElementById('searchInput');
+            const mobileInput = document.getElementById('mobileSearchInput');
+            if (desktopInput && desktopInput.value !== value) desktopInput.value = value;
+            if (mobileInput && mobileInput.value !== value) mobileInput.value = value;
+            renderProducts();
+        }
+
+        function resetFilters() {
+            state.selectedCategory = 'Tümü';
+            state.searchQuery = '';
+            state.onlyNew = false;
+            const desktopInput = document.getElementById('searchInput');
+            const mobileInput = document.getElementById('mobileSearchInput');
+            if (desktopInput) desktopInput.value = '';
+            if (mobileInput) mobileInput.value = '';
+            renderCategories();
+            renderProducts();
+        }
+
+        function toggleMobileMenu() {
+            const menu = document.getElementById('mobileMenu');
+            menu.classList.toggle('hidden');
+        }
+
+        /* ========================================================
+           7. ETKİLEŞİMLİ ÜRÜN KİŞİSELLEŞTİRME MODALI
+           ======================================================== */
+        function openCustomizerModal(productId) {
+            const product = PRODUCTS.find(p => p.id === productId);
+            if (!product) return;
+
+            state.activeProduct = product;
+            state.activeMaterialId = 'dogal-mese';
+            state.activeDims = {
+                w: product.dims.w.default,
+                h: product.dims.h.default,
+                d: product.dims.d.default
+            };
+            state.activeExtras = new Set();
+
+            // Başlık ve açıklama
+            document.getElementById('modalCategoryBadge').textContent = product.category;
+            document.getElementById('modalProductTitle').textContent = product.name;
+            document.getElementById('modalProductDesc').textContent = product.description;
+
+            // Slider limitlerini ayarla
+            configureSlider('Width', product.dims.w);
+            configureSlider('Height', product.dims.h);
+            configureSlider('Depth', product.dims.d);
+
+            // Malzeme ve ekstra seçeneklerini çiz
+            renderMaterialOptions();
+            renderExtraOptions();
+            refreshCustomizerView();
+
+            // Modalı aç
+            document.getElementById('customizerModal').classList.remove('hidden');
+            document.body.classList.add('overflow-hidden');
+        }
+
+        function configureSlider(key, dimSpec) {
+            const slider = document.getElementById(`slider${key}`);
+            slider.min = dimSpec.min;
+            slider.max = dimSpec.max;
+            slider.step = dimSpec.step;
+            slider.value = dimSpec.default;
+            document.getElementById(`min${key}Label`).textContent = `${dimSpec.min} cm`;
+            document.getElementById(`max${key}Label`).textContent = `${dimSpec.max} cm`;
+        }
+
+        function closeCustomizerModal() {
+            document.getElementById('customizerModal').classList.add('hidden');
+            document.body.classList.remove('overflow-hidden');
+        }
+
+        function renderMaterialOptions() {
+            const container = document.getElementById('materialOptionsGrid');
+            container.innerHTML = MATERIALS.map(m => {
+                const selected = state.activeMaterialId === m.id;
+                return `
+                    <button
+                        type="button"
+                        onclick="selectMaterial('${m.id}')"
+                        class="flex items-center gap-2.5 p-2.5 rounded-2xl border-2 text-left transition-all ${selected ? 'border-olive bg-olive-light/60 shadow-xs' : 'border-cream-dark/70 bg-canvas/50 hover:border-wood-oak/60'}"
+                    >
+                        <span class="w-8 h-8 rounded-full shrink-0 border-2 border-white shadow-sm ring-1 ring-black/10" style="background: ${m.swatchBg}"></span>
+                        <div class="min-w-0">
+                            <span class="block text-xs font-bold text-ink truncate">${m.name}</span>
+                            <span class="block text-[11px] font-medium ${m.priceDelta === 0 ? 'text-ink-muted' : 'text-olive'}">
+                                ${m.priceDelta === 0 ? '+0 TL' : '+' + formatTL(m.priceDelta)}
+                            </span>
+                        </div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectMaterial(materialId) {
+            state.activeMaterialId = materialId;
+            renderMaterialOptions();
+            refreshCustomizerView();
+        }
+
+        function updateDimensions() {
+            state.activeDims.w = Number(document.getElementById('sliderWidth').value);
+            state.activeDims.h = Number(document.getElementById('sliderHeight').value);
+            state.activeDims.d = Number(document.getElementById('sliderDepth').value);
+            refreshCustomizerView();
+        }
+
+        function renderExtraOptions() {
+            const product = state.activeProduct;
+            const container = document.getElementById('extrasOptionsList');
+            container.innerHTML = product.extras.map(extra => {
+                const checked = state.activeExtras.has(extra.id);
+                return `
+                    <label
+                        class="flex items-center justify-between gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all select-none ${checked ? 'border-olive bg-olive-light/50' : 'border-cream-dark/80 bg-canvas/40 hover:bg-cream/50'}"
+                    >
+                        <div class="flex items-center gap-3">
+                            <input
+                                type="checkbox"
+                                ${checked ? 'checked' : ''}
+                                onchange="toggleExtra('${extra.id}')"
+                                class="w-4 h-4 rounded accent-olive cursor-pointer"
+                            >
+                            <span class="text-xs sm:text-sm font-semibold text-ink">${extra.name}</span>
+                        </div>
+                        <span class="text-xs font-bold text-olive shrink-0">+${formatTL(extra.price)}</span>
+                    </label>
+                `;
+            }).join('');
+        }
+
+        function toggleExtra(extraId) {
+            if (state.activeExtras.has(extraId)) {
+                state.activeExtras.delete(extraId);
+            } else {
+                state.activeExtras.add(extraId);
+            }
+            renderExtraOptions();
+            refreshCustomizerView();
+        }
+
+        // Canlı fiyat hesaplama
+        function calculateCurrentPrice() {
+            const p = state.activeProduct;
+            const mat = getMaterialById(state.activeMaterialId);
+
+            // Ölçü farkına göre fiyat hesapla (standart ölçüden küçükse makul indirim, büyükse ek ücret)
+            const wDiff = (state.activeDims.w - p.dims.w.default) * p.dims.w.pricePerCm;
+            const hDiff = (state.activeDims.h - p.dims.h.default) * p.dims.h.pricePerCm;
+            const dDiff = (state.activeDims.d - p.dims.d.default) * p.dims.d.pricePerCm;
+            const sizeDelta = Math.round(wDiff + hDiff + dDiff);
+
+            let extrasTotal = 0;
+            p.extras.forEach(e => {
+                if (state.activeExtras.has(e.id)) extrasTotal += e.price;
+            });
+
+            const total = Math.max(p.basePrice * 0.75, p.basePrice + mat.priceDelta + sizeDelta + extrasTotal);
+            return {
+                total: Math.round(total),
+                matDelta: mat.priceDelta,
+                sizeDelta,
+                extrasTotal
+            };
+        }
+
+        // Önizleme SVG'si, etiketler ve fiyatları anlık güncelle
+        function refreshCustomizerView() {
+            const p = state.activeProduct;
+            if (!p) return;
+
+            const mat = getMaterialById(state.activeMaterialId);
+            const pricing = calculateCurrentPrice();
+
+            // Sol paneldeki SVG'yi canlı güncelle
+            document.getElementById('customizerSvgContainer').innerHTML = renderFurnitureSVG(p, {
+                materialId: state.activeMaterialId,
+                dims: state.activeDims,
+                extras: state.activeExtras,
+                showDimensions: true
+            });
+
+            // Etiketleri güncelle
+            document.getElementById('previewMaterialBadge').textContent = mat.name;
+            document.getElementById('selectedMaterialPrice').textContent = mat.priceDelta === 0 ? '+0 TL' : `+${formatTL(mat.priceDelta)}`;
+
+            document.getElementById('valWidth').textContent = state.activeDims.w;
+            document.getElementById('valHeight').textContent = state.activeDims.h;
+            document.getElementById('valDepth').textContent = state.activeDims.d;
+
+            document.getElementById('liveDimW').textContent = `${state.activeDims.w} cm`;
+            document.getElementById('liveDimH').textContent = `${state.activeDims.h} cm`;
+            document.getElementById('liveDimD').textContent = `${state.activeDims.d} cm`;
+
+            const sizeLabel = document.getElementById('sizePriceDelta');
+            if (pricing.sizeDelta === 0) {
+                sizeLabel.textContent = 'Standart Ölçü (+0 TL)';
+            } else if (pricing.sizeDelta > 0) {
+                sizeLabel.textContent = `Özel Ölçü (+${formatTL(pricing.sizeDelta)})`;
+            } else {
+                sizeLabel.textContent = `Kompakt Ölçü (-${formatTL(Math.abs(pricing.sizeDelta))})`;
+            }
+
+            // Seçilen özellikler özeti
+            const summaryPills = [
+                `<span class="bg-cream text-ink font-semibold px-2.5 py-1 rounded-full">${mat.name}</span>`,
+                `<span class="bg-cream text-ink font-semibold px-2.5 py-1 rounded-full">${state.activeDims.w}×${state.activeDims.h}×${state.activeDims.d} cm</span>`
+            ];
+            p.extras.forEach(e => {
+                if (state.activeExtras.has(e.id)) {
+                    summaryPills.push(`<span class="bg-olive-light text-olive font-semibold px-2.5 py-1 rounded-full">+ ${e.name}</span>`);
+                }
+            });
+            document.getElementById('customSummaryPills').innerHTML = summaryPills.join('');
+
+            // Toplam fiyat
+            document.getElementById('modalTotalPrice').textContent = formatTL(pricing.total);
+        }
+
+        /* ========================================================
+           8. SEPET YÖNETİMİ (SLIDE-OVER CART DRAWER)
+           ======================================================== */
+        function addCustomizedProductToCart() {
+            const p = state.activeProduct;
+            if (!p) return;
+
+            const mat = getMaterialById(state.activeMaterialId);
+            const pricing = calculateCurrentPrice();
+            const selectedExtrasArray = p.extras.filter(e => state.activeExtras.has(e.id));
+
+            // Aynı konfigürasyonda ürün zaten sepette varsa adedini artır
+            const configKey = `${p.id}|${mat.id}|${state.activeDims.w}x${state.activeDims.h}x${state.activeDims.d}|${selectedExtrasArray.map(e => e.id).sort().join(',')}`;
+
+            const existing = state.cart.find(item => item.configKey === configKey);
+            if (existing) {
+                existing.qty += 1;
+            } else {
+                state.cart.push({
+                    cartItemId: Date.now() + Math.random(),
+                    configKey,
+                    product: p,
+                    materialId: mat.id,
+                    materialName: mat.name,
+                    dims: { ...state.activeDims },
+                    extras: selectedExtrasArray,
+                    extrasIds: new Set(state.activeExtras),
+                    unitPrice: pricing.total,
+                    qty: 1
+                });
+            }
+
+            renderCart();
+            closeCustomizerModal();
+            toggleCartDrawer(true);
+            showToast(`${p.name} sepetinize eklendi!`);
+        }
+
+        function updateCartQty(cartItemId, delta) {
+            const item = state.cart.find(i => i.cartItemId === cartItemId);
+            if (!item) return;
+            item.qty += delta;
+            if (item.qty <= 0) {
+                state.cart = state.cart.filter(i => i.cartItemId !== cartItemId);
+            }
+            renderCart();
+        }
+
+        function removeCartItem(cartItemId) {
+            state.cart = state.cart.filter(i => i.cartItemId !== cartItemId);
+            renderCart();
+            showToast('Ürün sepetten çıkarıldı.');
+        }
+
+        function renderCart() {
+            const container = document.getElementById('cartItemsContainer');
+            const totalItems = state.cart.reduce((sum, item) => sum + item.qty, 0);
+            const subtotal = state.cart.reduce((sum, item) => sum + item.unitPrice * item.qty, 0);
+
+            document.getElementById('cartCountBadge').textContent = totalItems;
+            document.getElementById('drawerCartCount').textContent = `${totalItems} Ürün`;
+            document.getElementById('cartSubtotal').textContent = formatTL(subtotal);
+            document.getElementById('cartTotal').textContent = formatTL(subtotal);
+            document.getElementById('checkoutBtn').disabled = state.cart.length === 0;
+
+            if (state.cart.length === 0) {
+                container.innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center text-center py-14 px-4">
+                        <div class="w-16 h-16 rounded-full bg-cream flex items-center justify-center text-ink-muted mb-4">
+                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/>
+                            </svg>
+                        </div>
+                        <h4 class="font-bold text-ink text-base">Sepetiniz şu an boş</h4>
+                        <p class="text-sm text-ink-muted mt-1">Beğendiğiniz bir mobilyayı inceleyip size özel ölçü ve ahşapla sepetinize ekleyebilirsiniz.</p>
+                        <button type="button" onclick="toggleCartDrawer(false)" class="mt-5 bg-olive hover:bg-olive-hover text-white text-sm font-semibold px-6 py-2.5 rounded-full transition-colors">
+                            Ürünleri Keşfet
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = state.cart.map(item => `
+                <div class="bg-white rounded-2xl p-4 border border-cream-dark/80 shadow-xs space-y-3">
+                    <div class="flex gap-3.5">
+                        <!-- Özelleştirilmiş Mini SVG Önizleme -->
+                        <div class="w-20 h-20 rounded-xl bg-cream/70 border border-cream-dark/50 flex items-center justify-center p-1 shrink-0 overflow-hidden">
+                            ${renderFurnitureSVG(item.product, {
+                materialId: item.materialId,
+                dims: item.dims,
+                extras: item.extrasIds,
+                showDimensions: false
+            })}
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-start justify-between gap-2">
+                                <h4 class="font-bold text-ink text-sm leading-snug">${item.product.name}</h4>
+                                <button
+                                    type="button"
+                                    onclick="removeCartItem(${item.cartItemId})"
+                                    aria-label="Ürünü sil"
+                                    class="text-ink-muted hover:text-rose-600 p-1 transition-colors"
+                                >
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                                    </svg>
+                                </button>
+                            </div>
+
+                            <!-- Seçilen Özel Detaylar -->
+                            <div class="mt-1.5 space-y-0.5 text-[11px] text-ink-muted">
+                                <p><strong class="text-ink">Malzeme:</strong> ${item.materialName}</p>
+                                <p><strong class="text-ink">Ölçü:</strong> ${item.dims.w} × ${item.dims.h} × ${item.dims.d} cm</p>
+                                ${item.extras.length > 0 ? `
+                                    <p><strong class="text-ink">Ekstralar:</strong> ${item.extras.map(e => e.name).join(', ')}</p>
+                                ` : ''}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Adet & Fiyat Satırı -->
+                    <div class="flex items-center justify-between pt-2.5 border-t border-cream">
+                        <div class="inline-flex items-center bg-cream rounded-xl p-0.5 border border-cream-dark/60">
+                            <button type="button" onclick="updateCartQty(${item.cartItemId}, -1)" class="w-7 h-7 rounded-lg hover:bg-white text-ink font-bold transition-colors flex items-center justify-center">−</button>
+                            <span class="w-8 text-center text-xs font-bold text-ink">${item.qty}</span>
+                            <button type="button" onclick="updateCartQty(${item.cartItemId}, 1)" class="w-7 h-7 rounded-lg hover:bg-white text-ink font-bold transition-colors flex items-center justify-center">+</button>
+                        </div>
+                        <span class="font-extrabold text-olive text-sm">${formatTL(item.unitPrice * item.qty)}</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function toggleCartDrawer(open) {
+            const drawer = document.getElementById('cartDrawer');
+            if (open) {
+                drawer.classList.remove('hidden');
+                document.body.classList.add('overflow-hidden');
+            } else {
+                drawer.classList.add('hidden');
+                document.body.classList.remove('overflow-hidden');
+            }
+        }
+
+        function completeOrder() {
+            if (state.cart.length === 0) return;
+            const total = state.cart.reduce((sum, item) => sum + item.unitPrice * item.qty, 0);
+            const randomCode = Math.floor(1000 + Math.random() * 9000);
+
+            document.getElementById('orderRefCode').textContent = `#MODU-2026-${randomCode}`;
+            document.getElementById('orderConfirmedTotal').textContent = formatTL(total);
+
+            // Sepeti temizle ve onay modalını göster
+            state.cart = [];
+            renderCart();
+            toggleCartDrawer(false);
+            document.getElementById('orderConfirmModal').classList.remove('hidden');
+        }
+
+        function closeOrderConfirmModal() {
+            document.getElementById('orderConfirmModal').classList.add('hidden');
+        }
+
+        /* ========================================================
+           9. FAVORİLER YÖNETİMİ VE BÜLTEN
+           ======================================================== */
+        function toggleFavorite(productId) {
+            const product = PRODUCTS.find(p => p.id === productId);
+            if (!product) return;
+
+            if (state.favorites.has(productId)) {
+                state.favorites.delete(productId);
+                showToast(`${product.name} favorilerden çıkarıldı.`);
+            } else {
+                state.favorites.add(productId);
+                showToast(`${product.name} favorilere eklendi.`);
+            }
+            updateFavoriteUI();
+            renderProducts();
+        }
+
+        function updateFavoriteUI() {
+            const badge = document.getElementById('favCountBadge');
+            const count = state.favorites.size;
+            badge.textContent = count;
+            if (count > 0) {
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+
+            const container = document.getElementById('favoritesListContainer');
+            if (count === 0) {
+                container.innerHTML = `
+                    <div class="text-center py-14 px-4">
+                        <p class="font-bold text-ink">Henüz favori ürününüz yok</p>
+                        <p class="text-sm text-ink-muted mt-1">Beğendiğiniz ürünlerin üzerindeki kalp ikonuna dokunarak listenize ekleyebilirsiniz.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            const favProducts = PRODUCTS.filter(p => state.favorites.has(p.id));
+            container.innerHTML = favProducts.map(p => `
+                <div class="bg-white rounded-2xl p-3.5 border border-cream-dark/70 flex items-center gap-3.5">
+                    <div class="w-16 h-16 rounded-xl bg-cream/70 p-1 shrink-0 flex items-center justify-center">
+                        ${renderFurnitureSVG(p, { materialId: 'dogal-mese', showDimensions: false })}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <h4 class="font-bold text-sm text-ink truncate">${p.name}</h4>
+                        <p class="text-xs text-ink-muted mt-0.5">${formatTL(p.basePrice)}'den itibaren</p>
+                        <div class="flex items-center gap-2 mt-2">
+                            <button
+                                type="button"
+                                onclick="toggleFavoritesDrawer(false); openCustomizerModal('${p.id}')"
+                                class="text-xs font-semibold bg-olive text-white px-3 py-1 rounded-lg hover:bg-olive-hover transition-colors"
+                            >
+                                Kişiselleştir
+                            </button>
+                            <button
+                                type="button"
+                                onclick="toggleFavorite('${p.id}')"
+                                class="text-xs font-medium text-ink-muted hover:text-rose-600 transition-colors"
+                            >
+                                Kaldır
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function toggleFavoritesDrawer(open) {
+            const drawer = document.getElementById('favoritesDrawer');
+            if (open) {
+                updateFavoriteUI();
+                drawer.classList.remove('hidden');
+                document.body.classList.add('overflow-hidden');
+            } else {
+                drawer.classList.add('hidden');
+                document.body.classList.remove('overflow-hidden');
+            }
+        }
+
+        function handleNewsletter(event) {
+            event.preventDefault();
+            const input = document.getElementById('newsletterEmail');
+            input.value = '';
+            showToast('Bültenimize başarıyla kaydoldunuz!');
+        }
+
+        // ESC tuşu ile açık modalları/çekmeceleri kapat
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeCustomizerModal();
+                toggleCartDrawer(false);
+                toggleFavoritesDrawer(false);
+                closeOrderConfirmModal();
+            }
+        });
+
+        /* ========================================================
+           10. BAŞLANGIÇ YÜKLEMESİ
+           ======================================================== */
+        window.addEventListener('DOMContentLoaded', () => {
+            renderCategories();
+            renderProducts();
+            renderCart();
+            updateFavoriteUI();
+        });
+    </script>
+</body>
+
+</html>

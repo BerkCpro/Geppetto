@@ -1,0 +1,5 @@
+node_modules/
+dist/
+server/geppetto.db*
+*.tmp.docx
+.DS_Store
