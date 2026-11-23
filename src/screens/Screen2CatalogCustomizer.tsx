@@ -56,6 +56,7 @@ export const Screen2CatalogCustomizer: React.FC = () => {
   const [onlyNew, setOnlyNew] = useState(false);
 
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
+  const [modalMode, setModalMode] = useState<'OVERVIEW' | 'CUSTOMIZE'>('OVERVIEW');
   const [selectedOptionIds, setSelectedOptionIds] = useState<Set<number>>(new Set());
   const [lastCreatedQuoteId, setLastCreatedQuoteId] = useState<number | null>(null);
   const [submittingQuote, setSubmittingQuote] = useState(false);
@@ -76,6 +77,7 @@ export const Screen2CatalogCustomizer: React.FC = () => {
     });
 
     setCustomizingProduct(product);
+    setModalMode('OVERVIEW');
     setSelectedOptionIds(initialSet);
     setLastCreatedQuoteId(null);
   };
@@ -420,19 +422,13 @@ export const Screen2CatalogCustomizer: React.FC = () => {
                       </p>
                     </div>
 
-                    <div className="mt-3 pt-2.5 sm:mt-5 sm:pt-4 border-t border-cream flex items-center justify-between gap-2">
-                      <span className="text-[11px] sm:text-xs text-ink-muted font-medium hidden sm:inline">
-                        {opts.length} {t.catalog.optionsCount} • {t.catalog.deliveryLabel}{' '}
-                        {formatCurrency(product.default_delivery_fee, lang)}
+                    <div className="mt-3 pt-2.5 sm:mt-4 sm:pt-3 border-t border-cream flex items-center justify-between gap-2">
+                      <span className="text-[11px] sm:text-xs text-ink-muted font-medium">
+                        {opts.length} {t.catalog.optionsCount}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => openCustomizer(product)}
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1 sm:gap-1.5 bg-olive hover:bg-olive-hover text-white text-xs sm:text-sm py-2 sm:py-2.5 px-3 sm:px-4 rounded-xl transition-colors shadow-xs font-semibold"
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
-                        <span>{t.catalog.customizeBtn}</span>
-                      </button>
+                      <span className="text-[11px] sm:text-xs font-semibold text-olive">
+                        {lang === 'tr' ? 'İncele →' : 'View →'}
+                      </span>
                     </div>
                   </div>
                 </article>
@@ -499,14 +495,69 @@ export const Screen2CatalogCustomizer: React.FC = () => {
         </div>
       </section>
 
-      {/* Interactive Customizer Native <dialog> Modal */}
+      {/* Interactive Product Overview & Customizer Native <dialog> Modal */}
       <ModalDialog
         open={Boolean(customizingProduct)}
         onClose={() => setCustomizingProduct(null)}
         title={localizedCustomizingProduct ? localizedCustomizingProduct.name : ''}
         badge={customizingProduct ? `#${customizingProduct.product_id}` : undefined}
       >
-        {customizingProduct && localizedCustomizingProduct && livePricing && (
+        {customizingProduct && localizedCustomizingProduct && livePricing && modalMode === 'OVERVIEW' && (
+          <div className="p-5 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+            <div className="md:col-span-6 bg-gradient-to-b from-white via-[#FAF8F4] to-[#EFEAE1] rounded-2xl border border-cream-dark/60 flex items-center justify-center p-6 min-h-[240px] sm:min-h-[300px]">
+              <FurnitureSvg
+                svgType={customizingProduct.svgType}
+                name={localizedCustomizingProduct.name}
+                selectedOptions={selectedOptionsList}
+              />
+            </div>
+            <div className="md:col-span-6 space-y-4">
+              <span className="inline-block text-xs font-bold uppercase tracking-wider text-olive bg-olive-light px-3 py-1 rounded-full">
+                {translateCategory(customizingProduct.category)}
+              </span>
+              <h3 className="text-2xl font-extrabold text-ink">
+                {localizedCustomizingProduct.name}
+              </h3>
+              <p className="text-sm text-ink-muted leading-relaxed">
+                {localizedCustomizingProduct.description}
+              </p>
+              <div className="bg-cream/60 rounded-2xl p-4 border border-cream-dark/60 space-y-1.5">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-ink-muted">{t.catalog.basePrice}</span>
+                  <span className="font-extrabold text-ink text-lg">
+                    {formatCurrency(customizingProduct.base_price, lang)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs text-ink-muted">
+                  <span>{t.catalog.deliveryLabel}</span>
+                  <span>{formatCurrency(customizingProduct.default_delivery_fee, lang)}</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={submittingQuote || Boolean(activeStaff)}
+                  onClick={handleCreateQuotation}
+                  className="inline-flex items-center justify-center gap-2 bg-olive hover:bg-olive-hover disabled:opacity-60 text-white font-bold text-sm px-5 py-3.5 rounded-xl transition-colors shadow-sm"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{lang === 'tr' ? 'Sipariş Et' : 'Order Now'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalMode('CUSTOMIZE')}
+                  className="inline-flex items-center justify-center gap-2 bg-cream hover:bg-cream-dark text-ink font-bold text-sm px-5 py-3.5 rounded-xl border border-cream-dark transition-colors"
+                >
+                  <SlidersHorizontal className="w-4 h-4 shrink-0 text-olive" aria-hidden="true" />
+                  <span>{t.catalog.customizeBtn}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {customizingProduct && localizedCustomizingProduct && livePricing && modalMode === 'CUSTOMIZE' && (
           <div className="grid grid-cols-1 lg:grid-cols-12">
             {/* Left: Live SVG Preview & Selected Summary */}
             <div className="lg:col-span-5 bg-cream/70 p-5 sm:p-7 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-cream-dark/70 space-y-5">
