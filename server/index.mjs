@@ -1827,8 +1827,9 @@ if (isCliEntry) {
       : process.env.PORT || '5173';
   const port = Number(rawPort) || 5173;
 
+  const host = process.env.HOST || '0.0.0.0';
   const { server } = createAppServer();
-  server.listen(port, '127.0.0.1', () => {
-    console.log(`Geppetto server running at http://localhost:${port}/`);
+  server.listen(port, host, () => {
+    console.log(`Geppetto server running at http://${host === '0.0.0.0' ? 'localhost' : host}:${port}/`);
   });
 }
