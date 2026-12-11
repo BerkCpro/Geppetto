@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { DollarSign, GitBranch, Lock, Receipt, RotateCcw } from 'lucide-react';
+import { DollarSign, FileCheck2, GitBranch, Lock, Receipt, RotateCcw } from 'lucide-react';
 import { ModalDialog } from '../components/ui/ModalDialog';
 import { ResponsiveTable } from '../components/ui/ResponsiveTable';
 import { StatusBadge } from '../components/ui/StatusBadge';
@@ -13,7 +13,7 @@ type TabKey = 'QUOTATIONS' | 'ORDERS_REFUNDS' | 'PAYMENTS';
 
 export const Screen5AccountantDashboard: React.FC = () => {
   const { lang, t, translateProduct, translateOption, translateOptionGroup } = useI18n();
-  const { db, activeStaff, getQuotationDetails, createDesignRevision, issueRefund } = useGeppetto();
+  const { db, activeStaff, getQuotationDetails, createDesignRevision, issueRefund, issueInvoice } = useGeppetto();
   const canAccountantAct = activeStaff?.role === 'ADMIN' || activeStaff?.role === 'ACCOUNTANT';
 
   const [activeTab, setActiveTab] = useState<TabKey>('QUOTATIONS');
@@ -321,6 +321,7 @@ export const Screen5AccountantDashboard: React.FC = () => {
             t.accountant.colGrossPaid,
             t.accountant.colRefunded,
             t.accountant.colBalanceRefundable,
+            lang === 'tr' ? 'Fatura (Boşluksuz)' : 'Invoice (Gapless)',
             t.accountant.colRefundAction,
           ]}
           isEmpty={db.orders.length === 0}
@@ -408,6 +409,38 @@ export const Screen5AccountantDashboard: React.FC = () => {
                         {t.accountant.dueLabel} {formatCurrency(fin.remainingBalance, lang)}
                       </span>
                     )}
+                  </td>
+                  <td data-label={lang === 'tr' ? 'Fatura' : 'Invoice'} className="px-4 py-3.5 whitespace-nowrap">
+                    {(() => {
+                      const doc = (db.issuedDocuments ?? []).find((d) => d.order_id === order.order_id);
+                      if (doc) {
+                        const code = `INV-${doc.doc_year}-${String(doc.doc_number).padStart(4, '0')}`;
+                        return (
+                          <span className="inline-flex items-center gap-1 bg-olive-light text-olive border border-olive/30 text-xs font-mono font-bold px-2.5 py-1 rounded-full">
+                            <FileCheck2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            {code}
+                          </span>
+                        );
+                      }
+                      if (order.status === 'CANCELLED') {
+                        return <span className="text-xs text-ink-muted">—</span>;
+                      }
+                      return (
+                        <button
+                          type="button"
+                          disabled={!canAccountantAct || submitting}
+                          onClick={async () => {
+                            setSubmitting(true);
+                            await issueInvoice(order.order_id);
+                            setSubmitting(false);
+                          }}
+                          className="inline-flex items-center gap-1 bg-cream hover:bg-olive hover:text-white disabled:opacity-50 text-ink text-xs font-semibold px-3 py-1.5 rounded-xl border border-cream-dark transition-colors"
+                        >
+                          <FileCheck2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          {lang === 'tr' ? 'Fatura Kes' : 'Issue Invoice'}
+                        </button>
+                      );
+                    })()}
                   </td>
                   <td data-label={t.accountant.colRefundAction} className="px-4 py-3.5 whitespace-nowrap">
                     {order.status === 'CANCELLED' && maxPolicyRefund > 0 ? (

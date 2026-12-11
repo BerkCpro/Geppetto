@@ -124,6 +124,7 @@ export interface GeppettoContextValue {
     deliveryFee: number;
   }) => Promise<ActionResult>;
   issueRefund: (orderId: number, amount: number, note?: string) => Promise<ActionResult>;
+  issueInvoice: (orderId: number) => Promise<ActionResult>;
 
   // Production & QC
   transitionOrderStatus: (
@@ -151,6 +152,7 @@ export interface GeppettoContextValue {
     qtyOnHand: number;
     lowStockThreshold: number;
   }) => Promise<ActionResult>;
+  deleteMaterial: (materialId: number) => Promise<ActionResult>;
   logShipment: (input: {
     materialId: number;
     supplierName: string;
@@ -176,12 +178,20 @@ export interface GeppettoContextValue {
       defaultDeliveryFee: number;
     }
   ) => Promise<ActionResult>;
+  deleteProduct: (productId: number) => Promise<ActionResult>;
   createCustomizationOption: (input: {
     productId: number;
     optionGroup: OptionGroup;
     optionValue: string;
     extraCost: number;
   }) => Promise<ActionResult>;
+  updateCustomizationOption: (
+    optionId: number,
+    input: {
+      optionValue: string;
+      extraCost: number;
+    }
+  ) => Promise<ActionResult>;
   deleteCustomizationOption: (optionId: number) => Promise<ActionResult>;
   upsertProductMaterial: (
     productId: number,
@@ -560,6 +570,23 @@ export const GeppettoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [handleFailure, refreshBootstrap, showToast, t.accountant.refundRecordedToast]
   );
 
+  const issueInvoice = useCallback(
+    async (orderId: number): Promise<ActionResult> => {
+      const res = await apiRequest<{ ok: boolean; doc_year: number; doc_number: number }>(
+        `/api/orders/${orderId}/invoice`,
+        { method: 'POST' }
+      );
+      if (!res.ok) return handleFailure(res);
+      await refreshBootstrap();
+      const docCode = `INV-${res.data?.doc_year}-${String(res.data?.doc_number ?? '').padStart(4, '0')}`;
+      const msg =
+        lang === 'tr' ? `Boşluksuz fatura kesildi: ${docCode}` : `Gapless invoice issued: ${docCode}`;
+      showToast(msg, 'success');
+      return { ok: true, message: msg };
+    },
+    [handleFailure, lang, refreshBootstrap, showToast]
+  );
+
   const transitionOrderStatus = useCallback(
     async (orderId: number, targetStatus: OrderStatus, note?: string): Promise<ActionResult> => {
       const res = await apiRequest(`/api/orders/${orderId}/transition`, {
@@ -648,6 +675,18 @@ export const GeppettoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [handleFailure, refreshBootstrap, showToast, t.warehouse.materialAddedToast]
   );
 
+  const deleteMaterial = useCallback(
+    async (materialId: number): Promise<ActionResult> => {
+      const res = await apiRequest(`/api/materials/${materialId}`, { method: 'DELETE' });
+      if (!res.ok) return handleFailure(res);
+      await refreshBootstrap();
+      const msg = lang === 'tr' ? 'Hammadde veritabanından silindi.' : 'Material deleted from database.';
+      showToast(msg, 'info');
+      return { ok: true, message: msg };
+    },
+    [handleFailure, lang, refreshBootstrap, showToast]
+  );
+
   const logShipment = useCallback(
     async (input: {
       materialId: number;
@@ -714,6 +753,18 @@ export const GeppettoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [handleFailure, refreshBootstrap, showToast, t.warehouse.productUpdatedToast]
   );
 
+  const deleteProduct = useCallback(
+    async (productId: number): Promise<ActionResult> => {
+      const res = await apiRequest(`/api/products/${productId}`, { method: 'DELETE' });
+      if (!res.ok) return handleFailure(res);
+      await refreshBootstrap();
+      const msg = lang === 'tr' ? 'Ürün katalogdan silindi.' : 'Product deleted from catalog.';
+      showToast(msg, 'info');
+      return { ok: true, message: msg };
+    },
+    [handleFailure, lang, refreshBootstrap, showToast]
+  );
+
   const createCustomizationOption = useCallback(
     async (input: {
       productId: number;
@@ -731,6 +782,24 @@ export const GeppettoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return { ok: true, message: t.warehouse.optionAddedToast, id: res.data?.id };
     },
     [handleFailure, refreshBootstrap, showToast, t.warehouse.optionAddedToast]
+  );
+
+  const updateCustomizationOption = useCallback(
+    async (
+      optionId: number,
+      input: { optionValue: string; extraCost: number }
+    ): Promise<ActionResult> => {
+      const res = await apiRequest(`/api/options/${optionId}`, {
+        method: 'PATCH',
+        body: input,
+      });
+      if (!res.ok) return handleFailure(res);
+      await refreshBootstrap();
+      const msg = lang === 'tr' ? 'Özelleştirme seçeneği güncellendi.' : 'Customization option updated.';
+      showToast(msg, 'success');
+      return { ok: true, message: msg };
+    },
+    [handleFailure, lang, refreshBootstrap, showToast]
   );
 
   const deleteCustomizationOption = useCallback(
@@ -841,16 +910,20 @@ export const GeppettoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       cancelOrder,
       createDesignRevision,
       issueRefund,
+      issueInvoice,
       transitionOrderStatus,
       submitQualityInspection,
       updateMaterialStock,
       scheduleMaterialRestock,
       receiveMaterialRestock,
       createMaterial,
+      deleteMaterial,
       logShipment,
       createProduct,
       updateProduct,
+      deleteProduct,
       createCustomizationOption,
+      updateCustomizationOption,
       deleteCustomizationOption,
       upsertProductMaterial,
       deleteProductMaterial,
@@ -896,16 +969,20 @@ export const GeppettoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       cancelOrder,
       createDesignRevision,
       issueRefund,
+      issueInvoice,
       transitionOrderStatus,
       submitQualityInspection,
       updateMaterialStock,
       scheduleMaterialRestock,
       receiveMaterialRestock,
       createMaterial,
+      deleteMaterial,
       logShipment,
       createProduct,
       updateProduct,
+      deleteProduct,
       createCustomizationOption,
+      updateCustomizationOption,
       deleteCustomizationOption,
       upsertProductMaterial,
       deleteProductMaterial,

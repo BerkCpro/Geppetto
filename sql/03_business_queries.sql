@@ -174,3 +174,31 @@ SELECT
         AS transition_number
 FROM OrderStatusHistory h
 ORDER BY h.order_id,transition_number;
+
+-- Q10. Concurrency & Race Condition Control (InnoDB Row-Level Locking).
+-- Serializes concurrent production allocations on the oldest Oak Wood shipment lot
+-- using START TRANSACTION + SELECT ... FOR UPDATE + COMMIT.
+-- (Uses SAVEPOINT to keep seed quantities intact on repeated analytical runs;
+--  for two-session blocking demonstration see 04_concurrency_session_A.sql / B.sql.)
+START TRANSACTION;
+
+SELECT shipment_id, qty_remaining
+INTO @locked_shipment_id, @locked_qty
+FROM Shipments
+WHERE material_id = 1 AND qty_remaining >= 2.000
+ORDER BY received_at ASC, shipment_id ASC
+LIMIT 1
+FOR UPDATE;
+
+SAVEPOINT sp_demo_allocation;
+
+UPDATE Shipments
+SET qty_remaining = qty_remaining - 2.000
+WHERE shipment_id = @locked_shipment_id;
+
+SELECT shipment_id, material_id, @locked_qty AS qty_before_lock, qty_remaining AS qty_during_tx
+FROM Shipments
+WHERE shipment_id = @locked_shipment_id;
+
+ROLLBACK TO SAVEPOINT sp_demo_allocation;
+COMMIT;

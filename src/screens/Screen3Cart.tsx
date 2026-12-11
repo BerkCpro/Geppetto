@@ -729,21 +729,35 @@ export const Screen3Cart: React.FC = () => {
                           {/* Financial Summary & Payment Actions */}
                           <div className="lg:col-span-5 space-y-4">
                             <div className="bg-canvas rounded-2xl p-5 border border-cream-dark space-y-4">
-                              <div className="flex items-center justify-between">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
                                 <h4 className="text-sm font-bold text-ink">
                                   {t.orders.financialSummary}
                                 </h4>
-                                {financials.isDepositSatisfied ? (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-olive bg-olive-light px-2.5 py-0.5 rounded-full">
-                                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                    {t.orders.depositPaidBadge}
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
-                                    <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
-                                    {t.orders.depositDueBy} {financials.depositDueAt.slice(0, 10)}
-                                  </span>
-                                )}
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {(() => {
+                                    const inv = (db.issuedDocuments ?? []).find(
+                                      (d) => d.order_id === order.order_id
+                                    );
+                                    if (!inv) return null;
+                                    const code = `INV-${inv.doc_year}-${String(inv.doc_number).padStart(4, '0')}`;
+                                    return (
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-olive bg-white border border-olive/30 px-2.5 py-0.5 rounded-full">
+                                        {code}
+                                      </span>
+                                    );
+                                  })()}
+                                  {financials.isDepositSatisfied ? (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-olive bg-olive-light px-2.5 py-0.5 rounded-full">
+                                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                      {t.orders.depositPaidBadge}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                                      <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
+                                      {t.orders.depositDueBy} {financials.depositDueAt.slice(0, 10)}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
 
                               <dl className="space-y-2 text-sm">

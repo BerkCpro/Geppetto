@@ -103,13 +103,36 @@ function mapMysqlError(err) {
   }
 
   if (err?.code === 'ER_DUP_ENTRY' || err?.errno === 1062) {
-    return new HttpError(409, 'DUPLICATE_ENTRY', 'A duplicate record already exists.');
+    const sqlMsg = String(err.sqlMessage || '');
+    if (sqlMsg.includes('uq_customers_email') || sqlMsg.includes('uq_staff_email')) {
+      return new HttpError(409, 'EMAIL_EXISTS', 'This email address is already registered (MySQL Error 1062).');
+    }
+    return new HttpError(
+      409,
+      'DUPLICATE_ENTRY',
+      'Duplicate entry: a record with this unique value already exists (MySQL Error 1062).'
+    );
   }
-  if (err?.code === 'ER_ROW_IS_REFERENCED_2' || err?.errno === 1451) {
+  if (
+    err?.code === 'ER_ROW_IS_REFERENCED' ||
+    err?.code === 'ER_ROW_IS_REFERENCED_2' ||
+    err?.errno === 1451
+  ) {
     return new HttpError(
       409,
       'RECORD_IN_USE',
-      'This record is referenced by existing rows and cannot be deleted (ON DELETE RESTRICT).'
+      'Cannot delete record because it is referenced by existing rows (MySQL Error 1451 / ON DELETE RESTRICT).'
+    );
+  }
+  if (
+    err?.code === 'ER_NO_REFERENCED_ROW' ||
+    err?.code === 'ER_NO_REFERENCED_ROW_2' ||
+    err?.errno === 1452
+  ) {
+    return new HttpError(
+      400,
+      'FK_REFERENCE_NOT_FOUND',
+      'Referenced parent record was not found (MySQL Error 1452 / Foreign Key Constraint).'
     );
   }
   if (err?.code === 'ER_CHECK_CONSTRAINT_VIOLATED' || err?.errno === 3819) {
@@ -651,7 +674,67 @@ async function runBusinessAnalyticsQueries(pool) {
     ORDER BY h.order_id,transition_number
   `);
 
-  return { q1, q2, q3, q4, q5, q6, q7, q8, q9 };
+  const [[orderSummary]] = await pool.query(`
+    SELECT
+        COUNT(*) AS order_count,
+        ROUND(COALESCE(SUM(total_price), 0), 2) AS total_quoted_value,
+        ROUND(COALESCE(SUM(paid_amount), 0), 2) AS total_paid_amount,
+        ROUND(COALESCE(SUM(refunded_amount), 0), 2) AS total_refunded_amount,
+        ROUND(COALESCE(SUM(outstanding_balance), 0), 2) AS total_outstanding_balance
+    FROM v_order_balance
+  `);
+
+  const [[overdueSummary]] = await pool.query(`
+    SELECT
+        COUNT(*) AS overdue_count,
+        ROUND(COALESCE(SUM(GREATEST(total_price * 0.30 - deposit_paid, 0)), 0), 2) AS total_shortfall
+    FROM v_overdue_deposits
+  `);
+
+  const [[stockSummary]] = await pool.query(`
+    SELECT
+        COUNT(*) AS material_count,
+        SUM(CASE WHEN stock_qty = 0 THEN 1 ELSE 0 END) AS out_of_stock_count,
+        SUM(CASE WHEN restock_qty IS NOT NULL AND stock_qty < restock_qty THEN 1 ELSE 0 END) AS reorder_count,
+        ROUND(COALESCE(SUM(stock_qty), 0), 2) AS total_stock_units
+    FROM v_material_stock
+  `);
+
+  const [customersMasked] = await pool.query(
+    'SELECT customer_id, full_name_masked, email_masked FROM v_customers_masked ORDER BY customer_id ASC'
+  );
+  const [ordersMasked] = await pool.query(
+    'SELECT order_id, status, delivery_address_masked FROM v_orders_masked ORDER BY order_id ASC'
+  );
+
+  return {
+    q1,
+    q2,
+    q3,
+    q4,
+    q5,
+    q6,
+    q7,
+    q8,
+    q9,
+    summary: {
+      orderCount: Number(orderSummary?.order_count ?? 0),
+      totalQuotedValue: Number(orderSummary?.total_quoted_value ?? 0),
+      totalPaidAmount: Number(orderSummary?.total_paid_amount ?? 0),
+      totalRefundedAmount: Number(orderSummary?.total_refunded_amount ?? 0),
+      totalOutstandingBalance: Number(orderSummary?.total_outstanding_balance ?? 0),
+      overdueCount: Number(overdueSummary?.overdue_count ?? 0),
+      overdueShortfall: Number(overdueSummary?.total_shortfall ?? 0),
+      materialCount: Number(stockSummary?.material_count ?? 0),
+      outOfStockCount: Number(stockSummary?.out_of_stock_count ?? 0),
+      reorderCount: Number(stockSummary?.reorder_count ?? 0),
+      totalStockUnits: Number(stockSummary?.total_stock_units ?? 0),
+    },
+    kvkk: {
+      customersMasked,
+      ordersMasked,
+    },
+  };
 }
 
 function serveStaticFile(req, res, distDir) {
@@ -743,11 +826,26 @@ export async function createAppServer({ dbConfig = {}, distDir = DEFAULT_DIST_DI
         return;
       }
 
-      // Live SQL Lab 3 Business Analytics (03_business_queries.sql)
+      // Live SQL Lab 3 Business Analytics (03_business_queries.sql + Steve Conger & KVKK Views)
       if (method === 'GET' && pathname === '/api/analytics') {
         requireStaffRoles(session, STAFF_ROLES);
-        const queries = await runBusinessAnalyticsQueries(pool);
-        sendJson(res, 200, { ok: true, queries });
+        const analytics = await runBusinessAnalyticsQueries(pool);
+        sendJson(res, 200, {
+          ok: true,
+          queries: {
+            q1: analytics.q1,
+            q2: analytics.q2,
+            q3: analytics.q3,
+            q4: analytics.q4,
+            q5: analytics.q5,
+            q6: analytics.q6,
+            q7: analytics.q7,
+            q8: analytics.q8,
+            q9: analytics.q9,
+          },
+          summary: analytics.summary,
+          kvkk: analytics.kvkk,
+        });
         return;
       }
 

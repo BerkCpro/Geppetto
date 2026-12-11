@@ -8,7 +8,7 @@ import { getMysqlConfig } from '../db.mjs';
 import { createAppServer } from '../index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SQL_DIR = path.resolve(__dirname, '..', 'sql');
+const SQL_DIR = path.resolve(__dirname, '..', '..', 'sql');
 const TEST_DB_NAME = 'geppetto_test';
 
 function createHttpClient(baseUrl) {
@@ -309,13 +309,17 @@ describe('Geppetto Real Full-Stack API & MySQL 8.0 Integration', () => {
       body: { email: 'wh@geppetto.com', password: 'staffpassword' },
     });
 
-    // Analytics endpoint runs all 9 queries from 03_business_queries.sql
+    // Analytics endpoint runs all 9 queries + Steve Conger summary + KVKK masking views
     const analytics = await acct.request('/api/analytics');
     assert.equal(analytics.status, 200);
     assert.equal(analytics.json.queries.q1.length, 21);
     assert.equal(analytics.json.queries.q2.length, 6);
     assert.equal(analytics.json.queries.q5.length, 12);
     assert.equal(analytics.json.queries.q8.length, 5);
+    assert.equal(analytics.json.summary.orderCount, 21);
+    assert.equal(analytics.json.summary.materialCount, 12);
+    assert.equal(analytics.json.kvkk.customersMasked.length, 21);
+    assert.equal(analytics.json.kvkk.ordersMasked.length, 21);
 
     // Log in Customer A and find Order #21 (latest order)
     await cust.request('/api/auth/login', {
@@ -470,15 +474,46 @@ describe('Geppetto Real Full-Stack API & MySQL 8.0 Integration', () => {
       201
     );
 
-    // Warehouse ON DELETE RESTRICT on used option
+    // Warehouse ON DELETE RESTRICT on used option & product
     assert.equal((await wh.request('/api/options/1', { method: 'DELETE' })).status, 409);
+    const delUsedProd = await wh.request('/api/products/1', { method: 'DELETE' });
+    assert.equal(delUsedProd.status, 409);
+    assert.equal(delUsedProd.json.code, 'PRODUCT_IN_USE');
 
-    // Warehouse can create and delete an unused option
+    // Warehouse can create, update, and delete an unused option
     const newOpt = await wh.request('/api/options', {
       method: 'POST',
       body: { productId: 1, optionGroup: 'OTHER', optionValue: 'Brass Corner Braces', extraCost: 50 },
     });
     assert.equal(newOpt.status, 201);
+    const patchOpt = await wh.request(`/api/options/${newOpt.json.id}`, {
+      method: 'PATCH',
+      body: { optionValue: 'Aged Brass Corner Braces', extraCost: 65 },
+    });
+    assert.equal(patchOpt.status, 200);
     assert.equal((await wh.request(`/api/options/${newOpt.json.id}`, { method: 'DELETE' })).status, 200);
+
+    // Warehouse can create & delete unused product and test duplicate material name (MySQL 1062)
+    const newProd = await wh.request('/api/products', {
+      method: 'POST',
+      body: {
+        name: 'Test Console',
+        basePrice: 1500,
+        category: 'Living Room',
+        description: 'Temp test product',
+        svgType: 'bespoke-console',
+        defaultDeliveryFee: 100,
+        badge: 'Test',
+      },
+    });
+    assert.equal(newProd.status, 201);
+    assert.equal((await wh.request(`/api/products/${newProd.json.id}`, { method: 'DELETE' })).status, 200);
+
+    const dupMat = await wh.request('/api/materials', {
+      method: 'POST',
+      body: { name: 'Oak Wood', unit: 'M3', qtyOnHand: 10, lowStockThreshold: 5 },
+    });
+    assert.equal(dupMat.status, 409);
+    assert.equal(dupMat.json.code, 'DUPLICATE_ENTRY');
   });
 });

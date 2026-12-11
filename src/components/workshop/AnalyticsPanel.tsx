@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BarChart3, RefreshCw } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart3,
+  Boxes,
+  DollarSign,
+  EyeOff,
+  RefreshCw,
+  ShieldCheck,
+  TrendingUp,
+} from 'lucide-react';
 import { apiRequest } from '../../api/client';
 import { useI18n } from '../../i18n/I18nContext';
 import { formatCurrency, formatDate, formatDateTime } from '../../utils/format';
@@ -81,15 +90,40 @@ interface AnalyticsPayload {
       transition_number: number;
     }>;
   };
+  summary?: {
+    orderCount: number;
+    totalQuotedValue: number;
+    totalPaidAmount: number;
+    totalRefundedAmount: number;
+    totalOutstandingBalance: number;
+    overdueCount: number;
+    overdueShortfall: number;
+    materialCount: number;
+    outOfStockCount: number;
+    reorderCount: number;
+    totalStockUnits: number;
+  };
+  kvkk?: {
+    customersMasked: Array<{
+      customer_id: number;
+      full_name_masked: string;
+      email_masked: string;
+    }>;
+    ordersMasked: Array<{
+      order_id: number;
+      status: string;
+      delivery_address_masked: string;
+    }>;
+  };
 }
 
-type QueryKey = 'q1' | 'q2' | 'q3' | 'q4' | 'q5' | 'q6' | 'q7' | 'q8' | 'q9';
+type QueryKey = 'q1' | 'q2' | 'q3' | 'q4' | 'q5' | 'q6' | 'q7' | 'q8' | 'q9' | 'kvkk';
 
 export const AnalyticsPanel: React.FC = () => {
   const { lang, translateMaterial, translateProduct, translateStatus, translateUnit } = useI18n();
   const isTr = lang === 'tr';
 
-  const [data, setData] = useState<AnalyticsPayload['queries'] | null>(null);
+  const [data, setData] = useState<AnalyticsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeQuery, setActiveQuery] = useState<QueryKey>('q1');
@@ -99,7 +133,7 @@ export const AnalyticsPanel: React.FC = () => {
     setError(null);
     const res = await apiRequest<AnalyticsPayload>('/api/analytics');
     if (res.ok && res.data?.queries) {
-      setData(res.data.queries);
+      setData(res.data);
     } else {
       setError(res.message);
     }
@@ -120,18 +154,32 @@ export const AnalyticsPanel: React.FC = () => {
     { key: 'q7', label: isTr ? 'Q7 Opsiyon Karması' : 'Q7 Option Mix' },
     { key: 'q8', label: isTr ? 'Q8 Geciken Kaporalar' : 'Q8 Overdue Deposits' },
     { key: 'q9', label: isTr ? 'Q9 Durum Geçmişi' : 'Q9 Status Audit' },
+    { key: 'kvkk', label: isTr ? 'KVKK Maskeleme View' : 'KVKK / GDPR Masking' },
   ];
 
+  const queries = data?.queries;
+  const summary = data?.summary;
+  const maxProductRev = Math.max(
+    1,
+    ...(queries?.q2.map((r) => Number(r.non_cancelled_order_value) || 0) ?? [1])
+  );
+  const maxMonthRev = Math.max(
+    1,
+    ...(queries?.q3.map((r) => Number(r.quotation_value) || 0) ?? [1])
+  );
+
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-6">
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <span className="text-xs font-bold uppercase tracking-widest text-olive flex items-center gap-1.5">
             <BarChart3 className="w-4 h-4" aria-hidden="true" />
-            {isTr ? 'Canlı MySQL 8.0 Sorguları (03_business_queries.sql)' : 'Live MySQL 8.0 Queries'}
+            {isTr
+              ? 'Canlı MySQL 8.0 View & Analitik Dashboard (03_business_queries.sql)'
+              : 'Live MySQL 8.0 Views & Analytics Dashboard'}
           </span>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight mt-1">
-            {isTr ? 'Atölye İş Zekası ve Raporlar' : 'Workshop Business Intelligence'}
+            {isTr ? 'Atölye İş Zekası ve Canlı View Raporları' : 'Workshop Business Intelligence'}
           </h2>
         </div>
         <button
@@ -141,22 +189,179 @@ export const AnalyticsPanel: React.FC = () => {
           className="self-start sm:self-auto inline-flex items-center gap-2 bg-olive hover:bg-olive-hover disabled:opacity-60 text-white text-xs font-semibold px-4 py-2.5 rounded-full transition-colors"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          {isTr ? 'Veritabanından Yenile' : 'Refresh from MySQL'}
+          {isTr ? 'MySQL’den Yenile' : 'Refresh from MySQL'}
         </button>
       </div>
 
+      {/* Live Steve Conger View KPI Cards */}
+      {summary && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white rounded-2xl p-5 border border-cream-dark shadow-card">
+            <div className="flex items-center justify-between text-ink-muted text-xs font-bold uppercase tracking-wider">
+              <span>{isTr ? 'Toplam Sipariş Hacmi' : 'Total Order Value'}</span>
+              <DollarSign className="w-4 h-4 text-olive" aria-hidden="true" />
+            </div>
+            <p className="text-2xl font-extrabold text-ink mt-2">
+              {formatCurrency(summary.totalQuotedValue, lang)}
+            </p>
+            <p className="text-[11px] text-ink-muted mt-1">
+              v_order_balance • {summary.orderCount} {isTr ? 'sipariş' : 'orders'}
+            </p>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 border border-cream-dark shadow-card">
+            <div className="flex items-center justify-between text-ink-muted text-xs font-bold uppercase tracking-wider">
+              <span>{isTr ? 'Tahsil Edilen / Alacak' : 'Collected / Due'}</span>
+              <TrendingUp className="w-4 h-4 text-olive" aria-hidden="true" />
+            </div>
+            <p className="text-2xl font-extrabold text-olive mt-2">
+              {formatCurrency(summary.totalPaidAmount, lang)}
+            </p>
+            <p className="text-[11px] text-amber-800 font-semibold mt-1">
+              {isTr ? 'Kalan Bakiye:' : 'Outstanding:'}{' '}
+              {formatCurrency(summary.totalOutstandingBalance, lang)}
+            </p>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 border border-cream-dark shadow-card">
+            <div className="flex items-center justify-between text-ink-muted text-xs font-bold uppercase tracking-wider">
+              <span>{isTr ? 'Geciken Kaporalar (BR-04)' : 'Overdue Deposits'}</span>
+              <AlertTriangle className="w-4 h-4 text-rose-600" aria-hidden="true" />
+            </div>
+            <p className="text-2xl font-extrabold text-rose-700 mt-2">
+              {summary.overdueCount} {isTr ? 'Sipariş' : 'Orders'}
+            </p>
+            <p className="text-[11px] text-ink-muted mt-1">
+              v_overdue_deposits •{' '}
+              {formatCurrency(summary.overdueShortfall, lang)} {isTr ? 'açık' : 'shortfall'}
+            </p>
+          </div>
+
+          <div className="bg-olive text-white rounded-2xl p-5 shadow-card">
+            <div className="flex items-center justify-between text-white/80 text-xs font-bold uppercase tracking-wider">
+              <span>{isTr ? 'Hammadde Stok Sağlığı' : 'Material Stock Health'}</span>
+              <Boxes className="w-4 h-4 text-wood-oak" aria-hidden="true" />
+            </div>
+            <p className="text-2xl font-extrabold mt-2">
+              {summary.materialCount} {isTr ? 'Malzeme' : 'Materials'}
+            </p>
+            <p className="text-[11px] text-white/85 mt-1">
+              v_material_stock • {summary.totalStockUnits} {isTr ? 'birim toplam' : 'total units'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Real-Time Visual Charts from MySQL Views */}
+      {queries && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-white rounded-3xl border border-cream-dark p-6 shadow-card space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-ink">
+                {isTr ? 'Ürün Bazlı Ciro Dağılımı (Q2)' : 'Revenue by Product (Q2)'}
+              </h3>
+              <span className="text-[11px] font-mono text-olive bg-olive-light px-2.5 py-0.5 rounded-full">
+                v_quotation_totals
+              </span>
+            </div>
+            <div className="space-y-3">
+              {queries.q2.map((item) => {
+                const val = Number(item.non_cancelled_order_value) || 0;
+                const pct = Math.max(4, Math.round((val / maxProductRev) * 100));
+                const dispName = translateProduct({
+                  product_id: item.product_id,
+                  name: item.product_name,
+                  base_price: 0,
+                  category: 'Living Room',
+                  description: '',
+                  svgType: 'bespoke-console',
+                  default_delivery_fee: 0,
+                  badge: '',
+                }).name;
+                return (
+                  <div key={item.product_id} className="space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="font-semibold text-ink">
+                        {dispName} ({item.order_count})
+                      </span>
+                      <span className="font-bold text-olive">{formatCurrency(val, lang)}</span>
+                    </div>
+                    <div className="h-2.5 bg-cream rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-olive rounded-full transition-all duration-500"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-3xl border border-cream-dark p-6 shadow-card space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-ink">
+                {isTr ? 'Aylık Teklif & Sipariş Trendi (Q3 CTE + LAG)' : 'Monthly Sales Trend (Q3)'}
+              </h3>
+              <span className="text-[11px] font-mono text-olive bg-olive-light px-2.5 py-0.5 rounded-full">
+                Window LAG()
+              </span>
+            </div>
+            <div className="space-y-3">
+              {queries.q3.map((m) => {
+                const val = Number(m.quotation_value) || 0;
+                const pct = Math.max(4, Math.round((val / maxMonthRev) * 100));
+                return (
+                  <div key={m.sales_month} className="space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="font-mono font-bold text-ink">
+                        {m.sales_month}{' '}
+                        <span className="font-sans font-normal text-ink-muted">
+                          ({m.orders_created} {isTr ? 'sipariş' : 'orders'})
+                        </span>
+                      </span>
+                      <span className="font-bold text-ink">
+                        {formatCurrency(val, lang)}{' '}
+                        {m.month_over_month_pct !== null && (
+                          <span
+                            className={`ml-1 text-[11px] ${
+                              m.month_over_month_pct >= 0 ? 'text-olive' : 'text-rose-700'
+                            }`}
+                          >
+                            ({m.month_over_month_pct >= 0 ? '+' : ''}
+                            {m.month_over_month_pct}%)
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="h-2.5 bg-cream rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-wood-warm rounded-full transition-all duration-500"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Query Selector Tabs */}
       <div className="flex flex-wrap gap-2">
         {queryTabs.map((qt) => (
           <button
             key={qt.key}
             type="button"
             onClick={() => setActiveQuery(qt.key)}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all inline-flex items-center gap-1.5 ${
               activeQuery === qt.key
                 ? 'bg-olive text-white shadow-xs'
                 : 'bg-cream text-ink-muted hover:bg-cream-dark/70 hover:text-ink'
             }`}
           >
+            {qt.key === 'kvkk' && <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />}
             {qt.label}
           </button>
         ))}
@@ -168,7 +373,7 @@ export const AnalyticsPanel: React.FC = () => {
         </div>
       )}
 
-      {data && (
+      {queries && (
         <div className="bg-white rounded-3xl border border-cream-dark shadow-card overflow-x-auto p-5">
           {activeQuery === 'q1' && (
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
@@ -183,7 +388,7 @@ export const AnalyticsPanel: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-dark/50">
-                {data.q1.map((r) => (
+                {queries.q1.map((r) => (
                   <tr key={r.customer_id} className="hover:bg-canvas/60">
                     <td className="py-2.5 pr-4 font-mono">#{r.customer_id}</td>
                     <td className="py-2.5 pr-4 font-semibold text-ink">{r.full_name}</td>
@@ -209,7 +414,7 @@ export const AnalyticsPanel: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-dark/50">
-                {data.q2.map((r) => (
+                {queries.q2.map((r) => (
                   <tr key={r.product_id} className="hover:bg-canvas/60">
                     <td className="py-2.5 pr-4 font-mono">#{r.product_id}</td>
                     <td className="py-2.5 pr-4 font-semibold text-ink">
@@ -247,7 +452,7 @@ export const AnalyticsPanel: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-dark/50">
-                {data.q3.map((r) => (
+                {queries.q3.map((r) => (
                   <tr key={r.sales_month} className="hover:bg-canvas/60">
                     <td className="py-2.5 pr-4 font-mono font-bold">{r.sales_month}</td>
                     <td className="py-2.5 pr-4">{r.orders_created}</td>
@@ -276,7 +481,7 @@ export const AnalyticsPanel: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-dark/50">
-                {data.q4.map((r) => (
+                {queries.q4.map((r) => (
                   <tr key={r.customer_id} className="hover:bg-canvas/60">
                     <td className="py-2.5 pr-4 font-mono font-bold text-olive">#{r.value_rank}</td>
                     <td className="py-2.5 pr-4 font-mono">#{r.customer_id}</td>
@@ -302,7 +507,7 @@ export const AnalyticsPanel: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-dark/50">
-                {data.q5.map((r) => (
+                {queries.q5.map((r) => (
                   <tr key={r.material_id} className="hover:bg-canvas/60">
                     <td className="py-2.5 pr-4 font-mono">#{r.material_id}</td>
                     <td className="py-2.5 pr-4 font-semibold">{translateMaterial(r.name)}</td>
@@ -333,7 +538,7 @@ export const AnalyticsPanel: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-dark/50">
-                {data.q6.map((r) => (
+                {queries.q6.map((r) => (
                   <tr key={r.order_id} className="hover:bg-canvas/60">
                     <td className="py-2.5 pr-4 font-mono font-bold">#{r.order_id}</td>
                     <td className="py-2.5 pr-4 text-xs font-semibold">
@@ -363,7 +568,7 @@ export const AnalyticsPanel: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-dark/50">
-                {data.q7.map((r, idx) => (
+                {queries.q7.map((r, idx) => (
                   <tr key={`${r.product_name}-${r.option_group}-${r.option_value}-${idx}`} className="hover:bg-canvas/60">
                     <td className="py-2.5 pr-4 font-semibold">{r.product_name}</td>
                     <td className="py-2.5 pr-4 font-mono text-xs">{r.option_group}</td>
@@ -389,7 +594,7 @@ export const AnalyticsPanel: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-dark/50">
-                {data.q8.map((r) => (
+                {queries.q8.map((r) => (
                   <tr key={r.order_id} className="hover:bg-canvas/60">
                     <td className="py-2.5 pr-4 font-mono font-bold">#{r.order_id}</td>
                     <td className="py-2.5 pr-4 font-mono">#{r.customer_id}</td>
@@ -415,7 +620,7 @@ export const AnalyticsPanel: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-dark/50">
-                {data.q9.map((r, idx) => (
+                {queries.q9.map((r, idx) => (
                   <tr key={`${r.order_id}-${r.transition_number}-${idx}`} className="hover:bg-canvas/60">
                     <td className="py-2.5 pr-4 font-mono font-bold">#{r.order_id}</td>
                     <td className="py-2.5 pr-4 font-mono">{r.transition_number}</td>
@@ -426,6 +631,67 @@ export const AnalyticsPanel: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          )}
+
+          {activeQuery === 'kvkk' && data?.kvkk && (
+            <div className="space-y-6">
+              <div className="flex items-center gap-2 text-xs font-semibold text-olive bg-olive-light px-4 py-2.5 rounded-2xl">
+                <EyeOff className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {isTr
+                  ? 'KVKK / GDPR Uyumluluğu: Doğrudan MySQL v_customers_masked ve v_orders_masked view’larından çekilen maskelenmiş PII verileri.'
+                  : 'KVKK / GDPR Compliance: Live masked PII queried directly from MySQL views v_customers_masked & v_orders_masked.'}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-2">
+                    v_customers_masked ({data.kvkk.customersMasked.length})
+                  </h4>
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-cream-dark text-ink-muted">
+                        <th className="py-2 pr-3">ID</th>
+                        <th className="py-2 pr-3">{isTr ? 'Maskelenmiş Ad' : 'Masked Name'}</th>
+                        <th className="py-2">{isTr ? 'Maskelenmiş E-posta' : 'Masked Email'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-cream-dark/50">
+                      {data.kvkk.customersMasked.map((c) => (
+                        <tr key={c.customer_id}>
+                          <td className="py-2 pr-3 font-mono">#{c.customer_id}</td>
+                          <td className="py-2 pr-3 font-mono font-semibold">{c.full_name_masked}</td>
+                          <td className="py-2 font-mono text-ink-muted">{c.email_masked}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-2">
+                    v_orders_masked ({data.kvkk.ordersMasked.length})
+                  </h4>
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-cream-dark text-ink-muted">
+                        <th className="py-2 pr-3">{isTr ? 'Sipariş' : 'Order'}</th>
+                        <th className="py-2 pr-3">{isTr ? 'Durum' : 'Status'}</th>
+                        <th className="py-2">{isTr ? 'Maskelenmiş Adres' : 'Masked Address'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-cream-dark/50">
+                      {data.kvkk.ordersMasked.map((o) => (
+                        <tr key={o.order_id}>
+                          <td className="py-2 pr-3 font-mono">#{o.order_id}</td>
+                          <td className="py-2 pr-3 font-semibold">{translateStatus(o.status as never)}</td>
+                          <td className="py-2 font-mono text-ink-muted">{o.delivery_address_masked}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
           )}
         </div>
       )}

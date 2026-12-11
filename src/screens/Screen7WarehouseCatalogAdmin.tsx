@@ -42,10 +42,13 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
     scheduleMaterialRestock,
     receiveMaterialRestock,
     createMaterial,
+    deleteMaterial,
     logShipment,
     createProduct,
     updateProduct,
+    deleteProduct,
     createCustomizationOption,
+    updateCustomizationOption,
     deleteCustomizationOption,
     upsertProductMaterial,
     deleteProductMaterial,
@@ -79,6 +82,7 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
   const [selectedOptProductId, setSelectedOptProductId] = useState<number>(
     db.products[0]?.product_id ?? 1
   );
+  const [editingOptionId, setEditingOptionId] = useState<number | null>(null);
   const [optGroup, setOptGroup] = useState<OptionGroup>('MATERIAL');
   const [optValue, setOptValue] = useState('');
   const [optExtraCost, setOptExtraCost] = useState('0');
@@ -176,9 +180,26 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
     }
   };
 
+  const resetOptionForm = () => {
+    setEditingOptionId(null);
+    setOptValue('');
+    setOptExtraCost('0');
+  };
+
   const handleCreateOption = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    if (editingOptionId !== null) {
+      const res = await updateCustomizationOption(editingOptionId, {
+        optionValue: optValue,
+        extraCost: Number(optExtraCost),
+      });
+      setBusy(false);
+      if (res.ok) {
+        resetOptionForm();
+      }
+      return;
+    }
     const res = await createCustomizationOption({
       productId: selectedOptProductId,
       optionGroup: optGroup,
@@ -187,8 +208,7 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
     });
     setBusy(false);
     if (res.ok) {
-      setOptValue('');
-      setOptExtraCost('0');
+      resetOptionForm();
     }
   };
 
@@ -385,12 +405,23 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
                       />
                       <button
                         type="button"
+                        disabled={!canWarehouseAct || busy}
                         onClick={() =>
                           void scheduleMaterialRestock(mat.material_id, Number(rQtyVal), rDateVal)
                         }
-                        className="bg-olive hover:bg-olive-hover text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg transition-colors"
+                        className="bg-olive hover:bg-olive-hover disabled:opacity-50 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg transition-colors"
                       >
                         {t.warehouse.scheduleBtn}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canWarehouseAct || busy}
+                        onClick={() => void deleteMaterial(mat.material_id)}
+                        title={lang === 'tr' ? 'Hammaddeyi sil (ON DELETE RESTRICT)' : 'Delete material (ON DELETE RESTRICT)'}
+                        aria-label={`${lang === 'tr' ? 'Sil' : 'Delete'}: ${translateMaterial(mat.name)}`}
+                        className="text-ink-muted hover:text-rose-600 disabled:opacity-40 p-1.5 rounded-lg border border-cream-dark bg-white transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </td>
@@ -661,14 +692,26 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
                       {formatCurrency(p.default_delivery_fee, lang)}
                     </td>
                     <td data-label={t.warehouse.colAction} className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => startEditingProduct(p)}
-                        className="inline-flex items-center gap-1 bg-cream hover:bg-cream-dark text-ink text-xs font-semibold px-3 py-1.5 rounded-xl border border-cream-dark transition-colors"
-                      >
-                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                        {t.warehouse.editBtn}
-                      </button>
+                      <div className="flex items-center gap-1.5 justify-end sm:justify-start">
+                        <button
+                          type="button"
+                          onClick={() => startEditingProduct(p)}
+                          className="inline-flex items-center gap-1 bg-cream hover:bg-cream-dark text-ink text-xs font-semibold px-3 py-1.5 rounded-xl border border-cream-dark transition-colors"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          {t.warehouse.editBtn}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canWarehouseAct || busy}
+                          onClick={() => void deleteProduct(p.product_id)}
+                          title={lang === 'tr' ? 'Ürünü sil (ON DELETE RESTRICT)' : 'Delete product (ON DELETE RESTRICT)'}
+                          aria-label={`${lang === 'tr' ? 'Sil' : 'Delete'}: ${display.name}`}
+                          className="text-ink-muted hover:text-rose-600 disabled:opacity-40 p-1.5 rounded-xl border border-cream-dark bg-white transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -876,14 +919,31 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
                       {formatExtraCost(opt.extra_cost, lang)}
                     </td>
                     <td data-label={t.warehouse.colAction} className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => void deleteCustomizationOption(opt.option_id)}
-                        aria-label={`${t.warehouse.deleteOptAria}: ${translateOption(opt.option_value)}`}
-                        className="text-ink-muted hover:text-rose-600 p-1 transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" aria-hidden="true" />
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!canWarehouseAct}
+                          onClick={() => {
+                            setEditingOptionId(opt.option_id);
+                            setOptGroup(opt.option_group);
+                            setOptValue(opt.option_value);
+                            setOptExtraCost(String(opt.extra_cost));
+                          }}
+                          aria-label={`${t.warehouse.editBtn}: ${translateOption(opt.option_value)}`}
+                          className="text-ink-muted hover:text-olive disabled:opacity-40 p-1 transition-colors"
+                        >
+                          <Pencil className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canWarehouseAct}
+                          onClick={() => void deleteCustomizationOption(opt.option_id)}
+                          aria-label={`${t.warehouse.deleteOptAria}: ${translateOption(opt.option_value)}`}
+                          className="text-ink-muted hover:text-rose-600 disabled:opacity-40 p-1 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -894,7 +954,24 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
             onSubmit={(e) => void handleCreateOption(e)}
             className="lg:col-span-5 bg-white rounded-3xl border border-cream-dark p-6 shadow-card space-y-4 self-start"
           >
-            <h2 className="text-base font-bold text-ink">{t.warehouse.addOptionTitle}</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-ink">
+                {editingOptionId !== null
+                  ? lang === 'tr'
+                    ? `Seçeneği Düzenle #${editingOptionId}`
+                    : `Edit Option #${editingOptionId}`
+                  : t.warehouse.addOptionTitle}
+              </h2>
+              {editingOptionId !== null && (
+                <button
+                  type="button"
+                  onClick={resetOptionForm}
+                  className="text-xs font-semibold text-ink-muted hover:text-ink underline"
+                >
+                  {t.warehouse.cancelEdit}
+                </button>
+              )}
+            </div>
             <p className="text-xs text-ink-muted">{t.warehouse.addOptionDesc}</p>
 
             <div className="geppetto-field">
@@ -903,9 +980,10 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
               </label>
               <select
                 id="opt-group"
+                disabled={editingOptionId !== null}
                 value={optGroup}
                 onChange={(e) => setOptGroup(e.target.value as OptionGroup)}
-                className="w-full min-h-[44px] bg-canvas border border-cream-dark rounded-xl px-3 py-2 text-sm text-ink outline-none focus:border-olive"
+                className="w-full min-h-[44px] bg-canvas border border-cream-dark rounded-xl px-3 py-2 text-sm text-ink outline-none focus:border-olive disabled:opacity-60"
               >
                 {OPTION_GROUPS.map((g) => (
                   <option key={g} value={g}>
@@ -949,10 +1027,14 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
 
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || !canWarehouseAct}
               className="w-full min-h-[46px] bg-olive hover:bg-olive-hover disabled:opacity-60 text-white font-semibold text-sm py-2.5 rounded-xl transition-colors"
             >
-              {t.warehouse.addOptBtn} (#{selectedOptProductId})
+              {editingOptionId !== null
+                ? lang === 'tr'
+                  ? 'Seçeneği Güncelle'
+                  : 'Save Option Changes'
+                : `${t.warehouse.addOptBtn} (#${selectedOptProductId})`}
             </button>
           </form>
         </div>

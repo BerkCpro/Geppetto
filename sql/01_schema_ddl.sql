@@ -705,6 +705,7 @@ end$$
    --------------------------------------------------------- */
 create event ev_cancel_overdue_deposits
 on schedule every 1 day
+starts current_timestamp + interval 1 day
 do
 begin
     drop temporary table if exists tmp_overdue;

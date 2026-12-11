@@ -19,7 +19,7 @@ import {
   validateRestockInput,
 } from '../utils/businessRules';
 
-describe('Geppetto Business Rules & PostgreSQL Constraints', () => {
+describe('Geppetto Business Rules & MySQL 8.0 Constraints', () => {
   it('computes dynamic quotation totals and exact 30% required deposit', () => {
     const db = createSeedDatabase();
     const product = db.products.find((p) => p.product_id === 1)!; // $1,250.00
