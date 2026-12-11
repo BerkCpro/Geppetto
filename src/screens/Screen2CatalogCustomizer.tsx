@@ -70,9 +70,9 @@ export const Screen2CatalogCustomizer: React.FC = () => {
     );
     const initialSet = new Set<number>();
     (['MATERIAL', 'COLOR', 'FINISH'] as const).forEach((grp) => {
-      const standard =
-        optsForProduct.find((o) => o.option_group === grp && o.extra_cost === 0) ??
-        optsForProduct.find((o) => o.option_group === grp);
+      const standard = optsForProduct.find(
+        (o) => o.option_group === grp && o.extra_cost === 0
+      );
       if (standard) initialSet.add(standard.option_id);
     });
 
@@ -177,6 +177,10 @@ export const Screen2CatalogCustomizer: React.FC = () => {
 
   const handleRequestQuotation = async () => {
     if (!customizingProduct) return;
+    if (modalMode === 'OVERVIEW' && productOptions.length > 0 && selectedOptionIds.size === 0) {
+      setModalMode('CUSTOMIZE');
+      return;
+    }
     setSubmittingQuote(true);
     const res = await requestQuotation({
       productId: customizingProduct.product_id,

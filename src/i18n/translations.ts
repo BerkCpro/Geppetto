@@ -587,8 +587,10 @@ export const en = {
   silhouettes: {
     'bespoke-console': 'Bespoke Console',
     'dining-table': 'Dining Table',
+    'coffee-table': 'Coffee Table',
     bookshelf: 'Bookshelf',
     wardrobe: 'Wardrobe',
+    'bed-frame': 'Bed Frame',
     'tv-unit': 'TV Unit',
     'study-desk': 'Study Desk',
     'modular-sofa': 'Modular Sofa',
@@ -1215,8 +1217,10 @@ export const tr: TranslationDict = {
   silhouettes: {
     'bespoke-console': 'Özel Konsol',
     'dining-table': 'Yemek Masası',
+    'coffee-table': 'Orta Sehpa',
     bookshelf: 'Kitaplık',
     wardrobe: 'Gardırop',
+    'bed-frame': 'Karyola İskeleti',
     'tv-unit': 'TV Ünitesi',
     'study-desk': 'Çalışma Masası',
     'modular-sofa': 'Modüler Koltuk',
@@ -1278,6 +1282,36 @@ export const CATEGORIES_EN: Record<ProductCategory, { name: string; subtitle: st
 };
 
 export const PRODUCTS_TR: Record<string, { name: string; description: string; badge: string }> = {
+  'Oak Dining Table': {
+    name: 'Meşe Yemek Masası',
+    description: 'Zarif geçme ayaklı, el işçiliği masif meşe yemek masası.',
+    badge: 'Masif Meşe',
+  },
+  'Walnut Coffee Table': {
+    name: 'Ceviz Orta Sehpa',
+    description: 'Sıcak ceviz dokulu, özenle işlenmiş kenarlı orta sehpa.',
+    badge: 'Oturma Odası',
+  },
+  'Modern Bookshelf': {
+    name: 'Modern Kitaplık',
+    description: 'Masif kayın ağacından mimari ve modüler kitaplık.',
+    badge: 'Modüler Raf',
+  },
+  'Wooden Bed Frame': {
+    name: 'Ahşap Karyola İskeleti',
+    description: 'Sessiz ve dayanıklı masif çam karyola iskeleti.',
+    badge: 'Yatak Odası',
+  },
+  'Custom Wardrobe': {
+    name: 'Özel Tasarım Gardırop',
+    description: 'Pirinç kulplu ve lake yüzey seçenekli üç bölmeli gardırop.',
+    badge: 'Özel Depolama',
+  },
+  'Office Desk': {
+    name: 'Ofis Çalışma Masası',
+    description: 'Kontrplak gövdeli ve çelik bağlantılı profesyonel çalışma masası.',
+    badge: 'Çalışma Alanı',
+  },
   'Natural Oak Dining Table': {
     name: 'Doğal Meşe Yemek Masası',
     description: 'Zarif geçme ayaklı, el işçiliği masif ahşap tabla. Sıcak ve mimari yemek alanları için idealdir.',
@@ -1311,6 +1345,24 @@ export const PRODUCTS_TR: Record<string, { name: string; description: string; ba
 };
 
 export const OPTIONS_TR: Record<string, string> = {
+  Oak: 'Meşe',
+  Natural: 'Doğal',
+  Matte: 'Mat',
+  Walnut: 'Ceviz',
+  'Dark Brown': 'Koyu Kahverengi',
+  Gloss: 'Parlak',
+  Beech: 'Kayın',
+  White: 'Beyaz',
+  Satin: 'Saten',
+  Pine: 'Çam',
+  Black: 'Siyah',
+  Oil: 'Doğal Yağ',
+  MDF: 'MDF',
+  Honey: 'Bal Rengi',
+  Lacquer: 'Lake',
+  Plywood: 'Kontrplak',
+  Grey: 'Gri',
+  Eco: 'Eko Cila',
   'European White Oak': 'Avrupa Beyaz Meşe',
   'American Black Walnut': 'Amerikan Siyah Ceviz',
   'Natural Honey Stain': 'Doğal Bal Rengi',
@@ -1357,6 +1409,18 @@ export const OPTIONS_TR: Record<string, string> = {
 };
 
 export const MATERIALS_TR: Record<string, string> = {
+  'Oak Wood': 'Meşe Ağacı',
+  'Walnut Wood': 'Ceviz Ağacı',
+  'Pine Wood': 'Çam Ağacı',
+  'Beech Wood': 'Kayın Ağacı',
+  'MDF Board': 'MDF Levha',
+  Plywood: 'Kontrplak',
+  'Oak Veneer': 'Meşe Kaplama',
+  'Walnut Veneer': 'Ceviz Kaplama',
+  'Steel Fittings': 'Çelik Bağlantı Elemanları',
+  'Brass Handles': 'Pirinç Kulplar',
+  'Wood Finish Compound': 'Ahşap Cila Bileşeni',
+  'Wood Glue': 'Ahşap Tutkalı',
   'European White Oak Plank': 'Avrupa Beyaz Meşe Kereste',
   'American Black Walnut Timber': 'Amerikan Siyah Ceviz Kereste',
   'Baltic Birch Plywood': 'Baltık Huş Kontrplak',
@@ -1368,6 +1432,11 @@ export const MATERIALS_TR: Record<string, string> = {
 };
 
 export const UNITS_TR: Record<string, string> = {
+  M2: 'm²',
+  M3: 'm³',
+  KG: 'kg',
+  METER: 'metre',
+  PIECE: 'adet',
   'board-ft': 'tahta-ft',
   sheet: 'levha',
   liter: 'litre',

@@ -333,6 +333,34 @@ export const Screen5AccountantDashboard: React.FC = () => {
               if (!quote) return null;
               const { pricing } = getQuotationDetails(quote);
               const fin = calculateOrderFinancials(order, pricing, db.payments);
+              let maxPolicyRefund = fin.refundableAmount;
+              let refundPercent = 100;
+              if (order.status === 'CANCELLED' && db.refundPolicies && db.refundPolicies.length > 0) {
+                const cancelHist = [...db.orderStatusHistory]
+                  .filter((h) => h.order_id === order.order_id && (h.to_status ?? h.status) === 'CANCELLED')
+                  .sort((a, b) => b.history_id - a.history_id)[0];
+                const fromStatus = cancelHist?.from_status;
+                if (fromStatus) {
+                  const matchedPolicy = [...db.refundPolicies]
+                    .filter(
+                      (pol) =>
+                        pol.from_status === fromStatus &&
+                        new Date(pol.effective_from).getTime() <=
+                          new Date(cancelHist.changed_at).getTime()
+                    )
+                    .sort(
+                      (a, b) =>
+                        new Date(b.effective_from).getTime() - new Date(a.effective_from).getTime()
+                    )[0];
+                  if (matchedPolicy) {
+                    refundPercent = matchedPolicy.refund_percent;
+                    maxPolicyRefund = Math.max(
+                      0,
+                      Math.round(((fin.grossPaid * refundPercent) / 100 - fin.refundTotal) * 100) / 100
+                    );
+                  }
+                }
+              }
 
               return (
                 <tr key={order.order_id} className="hover:bg-canvas/70">
@@ -373,7 +401,7 @@ export const Screen5AccountantDashboard: React.FC = () => {
                     {order.status === 'CANCELLED' ? (
                       <span className="text-xs font-bold text-amber-800">
                         {t.accountant.refundableLabel}{' '}
-                        {formatCurrency(fin.refundableAmount, lang)}
+                        {formatCurrency(maxPolicyRefund, lang)} ({refundPercent}%)
                       </span>
                     ) : (
                       <span className="text-xs font-bold text-ink">
@@ -382,11 +410,11 @@ export const Screen5AccountantDashboard: React.FC = () => {
                     )}
                   </td>
                   <td data-label={t.accountant.colRefundAction} className="px-4 py-3.5 whitespace-nowrap">
-                    {order.status === 'CANCELLED' && fin.refundableAmount > 0 ? (
+                    {order.status === 'CANCELLED' && maxPolicyRefund > 0 ? (
                       canAccountantAct ? (
                         <button
                           type="button"
-                          onClick={() => openRefundModal(order.order_id, fin.refundableAmount)}
+                          onClick={() => openRefundModal(order.order_id, maxPolicyRefund)}
                           className="inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition-colors"
                         >
                           <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />

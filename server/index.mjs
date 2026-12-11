@@ -14,22 +14,29 @@ import {
   verifyPassword,
 } from './auth.mjs';
 import {
-  DEFAULT_DB_PATH,
   initDatabase,
   mapCustomerRow,
+  mapIssuedDocumentRow,
+  mapInspectionRow,
+  mapMaterialRow,
   mapOptionRow,
+  mapOrderHistoryRow,
+  mapOrderRow,
+  mapPaymentRow,
   mapProductRow,
+  mapQuotationOptionRow,
+  mapQuotationRow,
+  mapRefundPolicyRow,
+  mapShipmentRow,
   mapStaffRow,
+  toMysqlDatetime,
 } from './db.mjs';
 import {
-  calculateFifoMaterialCost,
   calculateOrderFinancials,
   calculateQuotationPricing,
   canAcceptQuotation,
   canCancelOrder,
-  canDispatchOrder,
-  canMoveToReadyForDelivery,
-  evaluateProductionReadiness,
+  MATERIAL_UNITS,
   QUOTATION_VALIDITY_DAYS,
   roundCurrency,
   STAFF_ROLES,
@@ -68,6 +75,44 @@ class HttpError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+function mapMysqlError(err) {
+  if (err instanceof HttpError) return err;
+
+  if (err?.sqlState === '45000' || err?.errno === 1644) {
+    const msg = String(err.sqlMessage || err.message || 'Business rule violation.');
+    if (msg.includes('30 percent deposit')) return new HttpError(409, 'DEPOSIT_REQUIRED', msg);
+    if (msg.includes('Insufficient material stock')) return new HttpError(409, 'MATERIAL_SHORTAGE', msg);
+    if (msg.includes('passing quality inspection')) return new HttpError(409, 'QC_PASS_REQUIRED', msg);
+    if (msg.includes('Outstanding balance')) return new HttpError(409, 'BALANCE_DUE', msg);
+    if (msg.includes('Refund exceeds')) return new HttpError(409, 'REFUND_EXCEEDS_NET', msg);
+    if (msg.includes('Refund is allowed only for cancelled')) {
+      return new HttpError(409, 'REFUND_REQUIRES_CANCELLED', msg);
+    }
+    if (msg.includes('more than two customized parts')) {
+      return new HttpError(409, 'CANCELLATION_LOCKED_CUSTOM', msg);
+    }
+    if (msg.includes('Invalid order status transition')) {
+      return new HttpError(409, 'INVALID_TRANSITION', msg);
+    }
+    return new HttpError(409, 'BUSINESS_RULE_VIOLATION', msg);
+  }
+
+  if (err?.code === 'ER_DUP_ENTRY' || err?.errno === 1062) {
+    return new HttpError(409, 'DUPLICATE_ENTRY', 'A duplicate record already exists.');
+  }
+  if (err?.code === 'ER_ROW_IS_REFERENCED_2' || err?.errno === 1451) {
+    return new HttpError(
+      409,
+      'RECORD_IN_USE',
+      'This record is referenced by existing rows and cannot be deleted (ON DELETE RESTRICT).'
+    );
+  }
+  if (err?.code === 'ER_CHECK_CONSTRAINT_VIOLATED' || err?.errno === 3819) {
+    return new HttpError(400, 'INVALID_INPUT', err.sqlMessage || 'Constraint check failed.');
+  }
+  return null;
 }
 
 function sendJson(res, status, payload, extraHeaders = {}) {
@@ -118,19 +163,22 @@ async function readJsonBody(req) {
   });
 }
 
-function runTransaction(db, fn) {
-  db.exec('BEGIN IMMEDIATE');
+async function runTransaction(pool, fn) {
+  const conn = await pool.getConnection();
+  await conn.beginTransaction();
   try {
-    const result = fn();
-    db.exec('COMMIT');
+    const result = await fn(conn);
+    await conn.commit();
     return result;
   } catch (err) {
     try {
-      db.exec('ROLLBACK');
+      await conn.rollback();
     } catch {
       // ignore rollback errors
     }
     throw err;
+  } finally {
+    conn.release();
   }
 }
 
@@ -165,40 +213,50 @@ function parseIntParam(raw, label = 'ID') {
   return num;
 }
 
-function getQuotationPricingFromDb(db, quotation) {
-  const productRow = db
-    .prepare('SELECT * FROM products WHERE product_id = ?')
-    .get(quotation.product_id);
+async function getQuotationPricingFromDb(conn, quotation) {
+  const [prodRows] = await conn.execute(
+    `SELECT p.*, pm.category, pm.description, pm.svg_type, pm.default_delivery_fee, pm.badge, pm.is_new
+     FROM Products p
+     LEFT JOIN ProductCatalogMeta pm ON pm.product_id = p.product_id
+     WHERE p.product_id = ?`,
+    [quotation.product_id]
+  );
+  const productRow = prodRows[0];
   if (!productRow) {
     throw new HttpError(404, 'NOT_FOUND', 'Linked product not found.');
   }
-  const optionRows = db
-    .prepare(`
-      SELECT co.*
-      FROM quotation_options qo
-      JOIN customization_options co ON co.option_id = qo.option_id
-      WHERE qo.quotation_id = ?
-    `)
-    .all(quotation.quotation_id);
+  const [optRows] = await conn.execute(
+    `SELECT co.option_id, co.product_id, co.option_group, co.option_value, qo.extra_cost_at_quote AS extra_cost
+     FROM QuotationOptions qo
+     JOIN CustomizationOptions co ON co.option_id = qo.option_id
+     WHERE qo.quotation_id = ?`,
+    [quotation.quotation_id]
+  );
+  const basePrice = quotation.base_price_at_quote ?? productRow.base_price;
   return {
     product: mapProductRow(productRow),
-    options: optionRows.map(mapOptionRow),
-    pricing: calculateQuotationPricing(productRow.base_price, optionRows, quotation.delivery_fee),
+    options: optRows.map(mapOptionRow),
+    pricing: calculateQuotationPricing(basePrice, optRows, quotation.delivery_fee),
   };
 }
 
-function buildBootstrapPayload(db, session) {
-  const staffCount = db.prepare('SELECT COUNT(*) AS count FROM staff_users').get().count;
-  const setupRequired = staffCount === 0;
+async function buildBootstrapPayload(pool, session) {
+  const [[staffCountRow]] = await pool.query('SELECT COUNT(*) AS count FROM StaffUsers');
+  const setupRequired = Number(staffCountRow.count) === 0;
 
-  const products = db
-    .prepare('SELECT * FROM products ORDER BY product_id ASC')
-    .all()
-    .map(mapProductRow);
-  const customizationOptions = db
-    .prepare('SELECT * FROM customization_options ORDER BY option_id ASC')
-    .all()
-    .map(mapOptionRow);
+  const [productRows] = await pool.query(`
+    SELECT p.product_id, p.name, p.base_price,
+           pm.category, pm.description, pm.svg_type, pm.default_delivery_fee, pm.badge, pm.is_new
+    FROM Products p
+    LEFT JOIN ProductCatalogMeta pm ON pm.product_id = p.product_id
+    ORDER BY p.product_id ASC
+  `);
+  const products = productRows.map(mapProductRow);
+
+  const [optionRows] = await pool.query(
+    'SELECT * FROM CustomizationOptions ORDER BY option_id ASC'
+  );
+  const customizationOptions = optionRows.map(mapOptionRow);
 
   if (!session) {
     return {
@@ -218,53 +276,75 @@ function buildBootstrapPayload(db, session) {
         materials: [],
         shipments: [],
         productMaterials: [],
+        refundPolicies: [],
+        issuedDocuments: [],
       },
     };
   }
 
   if (session.accountType === 'CUSTOMER') {
     const cid = session.accountId;
-    const quotations = db
-      .prepare('SELECT * FROM quotations WHERE customer_id = ? ORDER BY quotation_id DESC')
-      .all(cid);
-    const quotationOptions = db
-      .prepare(`
-        SELECT qo.quotation_id, qo.option_id
-        FROM quotation_options qo
-        JOIN quotations q ON q.quotation_id = qo.quotation_id
-        WHERE q.customer_id = ?
-      `)
-      .all(cid);
-    const orders = db
-      .prepare('SELECT * FROM orders WHERE customer_id = ? ORDER BY order_id DESC')
-      .all(cid);
-    const orderStatusHistory = db
-      .prepare(`
-        SELECT osh.*
-        FROM order_status_history osh
-        JOIN orders o ON o.order_id = osh.order_id
-        WHERE o.customer_id = ?
-        ORDER BY osh.history_id ASC
-      `)
-      .all(cid);
-    const payments = db
-      .prepare(`
-        SELECT p.*
-        FROM payments p
-        JOIN orders o ON o.order_id = p.order_id
-        WHERE o.customer_id = ?
-        ORDER BY p.payment_id DESC
-      `)
-      .all(cid);
-    const qualityInspections = db
-      .prepare(`
-        SELECT qi.*
-        FROM quality_inspections qi
-        JOIN orders o ON o.order_id = qi.order_id
-        WHERE o.customer_id = ?
-        ORDER BY qi.inspection_id DESC
-      `)
-      .all(cid);
+    const [quotationRows] = await pool.execute(
+      'SELECT * FROM Quotations WHERE customer_id = ? ORDER BY quotation_id DESC',
+      [cid]
+    );
+    const [qoRows] = await pool.execute(
+      `SELECT qo.quotation_id, qo.option_id, qo.extra_cost_at_quote
+       FROM QuotationOptions qo
+       JOIN Quotations q ON q.quotation_id = qo.quotation_id
+       WHERE q.customer_id = ?`,
+      [cid]
+    );
+    const [orderRows] = await pool.execute(
+      `SELECT o.order_id, o.quotation_id, o.status, o.delivery_address,
+              q.customer_id, q.accepted_at,
+              (SELECT MIN(h.changed_at) FROM OrderStatusHistory h WHERE h.order_id = o.order_id) AS created_at
+       FROM Orders o
+       JOIN Quotations q ON q.quotation_id = o.quotation_id
+       WHERE q.customer_id = ?
+       ORDER BY o.order_id DESC`,
+      [cid]
+    );
+    const [historyRows] = await pool.execute(
+      `SELECT h.*, hm.changed_by_role, hm.note
+       FROM OrderStatusHistory h
+       JOIN Orders o ON o.order_id = h.order_id
+       JOIN Quotations q ON q.quotation_id = o.quotation_id
+       LEFT JOIN OrderStatusHistoryMeta hm ON hm.history_id = h.history_id
+       WHERE q.customer_id = ?
+       ORDER BY h.history_id ASC`,
+      [cid]
+    );
+    const [paymentRows] = await pool.execute(
+      `SELECT p.*, pm.reference_note
+       FROM Payments p
+       JOIN Orders o ON o.order_id = p.order_id
+       JOIN Quotations q ON q.quotation_id = o.quotation_id
+       LEFT JOIN PaymentMeta pm ON pm.payment_id = p.payment_id
+       WHERE q.customer_id = ?
+       ORDER BY p.payment_id DESC`,
+      [cid]
+    );
+    const [inspectionRows] = await pool.execute(
+      `SELECT qi.*, qn.notes
+       FROM QualityInspections qi
+       JOIN Orders o ON o.order_id = qi.order_id
+       JOIN Quotations q ON q.quotation_id = o.quotation_id
+       LEFT JOIN QualityInspectionNotes qn ON qn.inspection_id = qi.inspection_id
+       WHERE q.customer_id = ?
+       ORDER BY qi.inspection_id DESC`,
+      [cid]
+    );
+    const [policyRows] = await pool.query('SELECT * FROM RefundPolicies ORDER BY policy_id ASC');
+    const [docRows] = await pool.execute(
+      `SELECT idoc.*
+       FROM IssuedDocuments idoc
+       JOIN Orders o ON o.order_id = idoc.order_id
+       JOIN Quotations q ON q.quotation_id = o.quotation_id
+       WHERE q.customer_id = ?
+       ORDER BY idoc.document_id DESC`,
+      [cid]
+    );
 
     return {
       setupRequired,
@@ -274,68 +354,285 @@ function buildBootstrapPayload(db, session) {
         staffUsers: [],
         products,
         customizationOptions,
-        quotations,
-        quotationOptions,
-        orders,
-        orderStatusHistory,
-        payments,
-        qualityInspections,
+        quotations: quotationRows.map(mapQuotationRow),
+        quotationOptions: qoRows.map(mapQuotationOptionRow),
+        orders: orderRows.map(mapOrderRow),
+        orderStatusHistory: historyRows.map(mapOrderHistoryRow),
+        payments: paymentRows.map(mapPaymentRow),
+        qualityInspections: inspectionRows.map(mapInspectionRow),
         materials: [],
         shipments: [],
         productMaterials: [],
+        refundPolicies: policyRows.map(mapRefundPolicyRow),
+        issuedDocuments: docRows.map(mapIssuedDocumentRow),
       },
     };
   }
 
   // STAFF session
-  const customers = db
-    .prepare(
-      'SELECT customer_id, full_name, email, phone, default_address, created_at FROM customers ORDER BY customer_id ASC'
-    )
-    .all()
-    .map(mapCustomerRow);
+  const [customerRows] = await pool.query(
+    `SELECT c.customer_id, c.full_name, c.email,
+            cp.phone, cp.default_address, cp.created_at
+     FROM Customers c
+     LEFT JOIN CustomerProfiles cp ON cp.customer_id = c.customer_id
+     ORDER BY c.customer_id ASC`
+  );
   const staffUsers =
     session.role === 'ADMIN'
-      ? db
-          .prepare('SELECT staff_id, full_name, email, role, created_at FROM staff_users ORDER BY staff_id ASC')
-          .all()
-          .map(mapStaffRow)
+      ? (
+          await pool.query(
+            'SELECT staff_id, full_name, email, role, created_at FROM StaffUsers ORDER BY staff_id ASC'
+          )
+        )[0].map(mapStaffRow)
       : [];
-  const quotations = db.prepare('SELECT * FROM quotations ORDER BY quotation_id DESC').all();
-  const quotationOptions = db.prepare('SELECT * FROM quotation_options').all();
-  const orders = db.prepare('SELECT * FROM orders ORDER BY order_id DESC').all();
-  const orderStatusHistory = db
-    .prepare('SELECT * FROM order_status_history ORDER BY history_id ASC')
-    .all();
-  const payments = db.prepare('SELECT * FROM payments ORDER BY payment_id DESC').all();
-  const qualityInspections = db
-    .prepare('SELECT * FROM quality_inspections ORDER BY inspection_id DESC')
-    .all();
-  const materials = db.prepare('SELECT * FROM materials ORDER BY material_id ASC').all();
-  const shipments = db
-    .prepare('SELECT * FROM shipments ORDER BY received_at ASC, shipment_id ASC')
-    .all();
-  const productMaterials = db.prepare('SELECT * FROM product_materials').all();
+
+  const [quotationRows] = await pool.query(
+    'SELECT * FROM Quotations ORDER BY quotation_id DESC'
+  );
+  const [qoRows] = await pool.query('SELECT * FROM QuotationOptions');
+  const [orderRows] = await pool.query(
+    `SELECT o.order_id, o.quotation_id, o.status, o.delivery_address,
+            q.customer_id, q.accepted_at,
+            (SELECT MIN(h.changed_at) FROM OrderStatusHistory h WHERE h.order_id = o.order_id) AS created_at
+     FROM Orders o
+     JOIN Quotations q ON q.quotation_id = o.quotation_id
+     ORDER BY o.order_id DESC`
+  );
+  const [historyRows] = await pool.query(
+    `SELECT h.*, hm.changed_by_role, hm.note
+     FROM OrderStatusHistory h
+     LEFT JOIN OrderStatusHistoryMeta hm ON hm.history_id = h.history_id
+     ORDER BY h.history_id ASC`
+  );
+  const [paymentRows] = await pool.query(
+    `SELECT p.*, pm.reference_note
+     FROM Payments p
+     LEFT JOIN PaymentMeta pm ON pm.payment_id = p.payment_id
+     ORDER BY p.payment_id DESC`
+  );
+  const [inspectionRows] = await pool.query(
+    `SELECT qi.*, qn.notes
+     FROM QualityInspections qi
+     LEFT JOIN QualityInspectionNotes qn ON qn.inspection_id = qi.inspection_id
+     ORDER BY qi.inspection_id DESC`
+  );
+  const [materialRows] = await pool.query(
+    `SELECT v.*, ms.low_stock_threshold
+     FROM v_material_stock v
+     LEFT JOIN MaterialSettings ms ON ms.material_id = v.material_id
+     ORDER BY v.material_id ASC`
+  );
+  const [shipmentRows] = await pool.query(
+    `SELECT s.*, sm.supplier_name
+     FROM Shipments s
+     LEFT JOIN ShipmentMeta sm ON sm.shipment_id = s.shipment_id
+     ORDER BY s.received_at ASC, s.shipment_id ASC`
+  );
+  const [bomRows] = await pool.query('SELECT * FROM ProductMaterials');
+  const [policyRows] = await pool.query('SELECT * FROM RefundPolicies ORDER BY policy_id ASC');
+  const [docRows] = await pool.query('SELECT * FROM IssuedDocuments ORDER BY document_id DESC');
 
   return {
     setupRequired,
     session: { kind: 'STAFF', staff: session.staff },
     db: {
-      customers,
+      customers: customerRows.map(mapCustomerRow),
       staffUsers,
       products,
       customizationOptions,
-      quotations,
-      quotationOptions,
-      orders,
-      orderStatusHistory,
-      payments,
-      qualityInspections,
-      materials,
-      shipments,
-      productMaterials,
+      quotations: quotationRows.map(mapQuotationRow),
+      quotationOptions: qoRows.map(mapQuotationOptionRow),
+      orders: orderRows.map(mapOrderRow),
+      orderStatusHistory: historyRows.map(mapOrderHistoryRow),
+      payments: paymentRows.map(mapPaymentRow),
+      qualityInspections: inspectionRows.map(mapInspectionRow),
+      materials: materialRows.map(mapMaterialRow),
+      shipments: shipmentRows.map(mapShipmentRow),
+      productMaterials: bomRows.map((r) => ({
+        product_id: Number(r.product_id),
+        material_id: Number(r.material_id),
+        qty_required: Number(r.qty_required),
+      })),
+      refundPolicies: policyRows.map(mapRefundPolicyRow),
+      issuedDocuments: docRows.map(mapIssuedDocumentRow),
     },
   };
+}
+
+async function runBusinessAnalyticsQueries(pool) {
+  const [q1] = await pool.query(`
+    SELECT
+        c.customer_id,
+        c.full_name,
+        COUNT(DISTINCT o.order_id) AS order_count,
+        ROUND(SUM(t.total_price),2) AS quoted_order_value,
+        ROUND(SUM(COALESCE(b.paid_amount,0)),2) AS amount_paid,
+        ROUND(SUM(COALESCE(b.outstanding_balance,0)),2) AS outstanding_balance
+    FROM Customers c
+    JOIN Quotations q ON q.customer_id=c.customer_id
+    JOIN Orders o ON o.quotation_id=q.quotation_id
+    JOIN v_quotation_totals t ON t.quotation_id=q.quotation_id
+    LEFT JOIN v_order_balance b ON b.order_id=o.order_id
+    GROUP BY c.customer_id,c.full_name
+    ORDER BY quoted_order_value DESC
+  `);
+
+  const [q2] = await pool.query(`
+    SELECT
+        p.product_id,
+        p.name AS product_name,
+        COUNT(o.order_id) AS order_count,
+        ROUND(AVG(t.total_price),2) AS average_order_value,
+        ROUND(SUM(CASE WHEN o.status <> 'CANCELLED' THEN t.total_price ELSE 0 END),2)
+            AS non_cancelled_order_value
+    FROM Products p
+    LEFT JOIN Quotations q ON q.product_id=p.product_id
+    LEFT JOIN Orders o ON o.quotation_id=q.quotation_id
+    LEFT JOIN v_quotation_totals t ON t.quotation_id=q.quotation_id
+    GROUP BY p.product_id,p.name
+    ORDER BY non_cancelled_order_value DESC
+  `);
+
+  const [q3] = await pool.query(`
+    WITH monthly_sales AS (
+        SELECT
+            DATE_FORMAT(q.issued_at,'%Y-%m') AS sales_month,
+            COUNT(o.order_id) AS orders_created,
+            ROUND(SUM(t.total_price),2) AS quotation_value
+        FROM Quotations q
+        JOIN Orders o ON o.quotation_id=q.quotation_id
+        JOIN v_quotation_totals t ON t.quotation_id=q.quotation_id
+        GROUP BY DATE_FORMAT(q.issued_at,'%Y-%m')
+    ),
+    trend AS (
+        SELECT
+            sales_month,
+            orders_created,
+            quotation_value,
+            LAG(quotation_value) OVER (ORDER BY sales_month) AS previous_month_value
+        FROM monthly_sales
+    )
+    SELECT
+        sales_month,
+        orders_created,
+        quotation_value,
+        previous_month_value,
+        CASE
+            WHEN previous_month_value IS NULL OR previous_month_value=0 THEN NULL
+            ELSE ROUND((quotation_value-previous_month_value)/previous_month_value*100,2)
+        END AS month_over_month_pct
+    FROM trend
+    ORDER BY sales_month
+  `);
+
+  const [q4] = await pool.query(`
+    WITH customer_value AS (
+        SELECT
+            c.customer_id,
+            c.full_name,
+            COUNT(o.order_id) AS order_count,
+            SUM(t.total_price) AS lifetime_order_value
+        FROM Customers c
+        JOIN Quotations q ON q.customer_id=c.customer_id
+        JOIN Orders o ON o.quotation_id=q.quotation_id
+        JOIN v_quotation_totals t ON t.quotation_id=q.quotation_id
+        WHERE o.status <> 'CANCELLED'
+        GROUP BY c.customer_id,c.full_name
+    )
+    SELECT
+        customer_id,
+        full_name,
+        order_count,
+        ROUND(lifetime_order_value,2) AS lifetime_order_value,
+        DENSE_RANK() OVER (ORDER BY lifetime_order_value DESC) AS value_rank
+    FROM customer_value
+    ORDER BY value_rank,customer_id
+  `);
+
+  const [q5] = await pool.query(`
+    SELECT
+        ms.material_id,
+        ms.name,
+        ms.unit,
+        ms.stock_qty,
+        ms.restock_qty,
+        ms.restock_date,
+        CASE
+            WHEN ms.stock_qty=0 THEN 'OUT OF STOCK'
+            WHEN ms.restock_qty IS NOT NULL AND ms.stock_qty < ms.restock_qty THEN 'REORDER'
+            ELSE 'SUFFICIENT'
+        END AS stock_status
+    FROM v_material_stock ms
+    ORDER BY
+        CASE
+            WHEN ms.stock_qty=0 THEN 1
+            WHEN ms.restock_qty IS NOT NULL AND ms.stock_qty < ms.restock_qty THEN 2
+            ELSE 3
+        END,
+        ms.name
+  `);
+
+  const [q6] = await pool.query(`
+    SELECT
+        o.order_id,
+        o.status,
+        c.full_name AS customer,
+        p.name AS product,
+        b.total_price,
+        b.paid_amount,
+        b.refunded_amount,
+        b.outstanding_balance,
+        ROUND(100*b.paid_amount/NULLIF(b.total_price,0),2) AS payment_coverage_pct
+    FROM Orders o
+    JOIN Quotations q ON q.quotation_id=o.quotation_id
+    JOIN Customers c ON c.customer_id=q.customer_id
+    JOIN Products p ON p.product_id=q.product_id
+    JOIN v_order_balance b ON b.order_id=o.order_id
+    ORDER BY payment_coverage_pct DESC,o.order_id
+  `);
+
+  const [q7] = await pool.query(`
+    SELECT
+        p.name AS product_name,
+        co.option_group,
+        co.option_value,
+        COUNT(*) AS times_selected,
+        ROUND(SUM(qo.extra_cost_at_quote),2) AS total_customization_value
+    FROM QuotationOptions qo
+    JOIN Quotations q ON q.quotation_id=qo.quotation_id
+    JOIN Products p ON p.product_id=q.product_id
+    JOIN CustomizationOptions co ON co.option_id=qo.option_id
+    GROUP BY p.name,co.option_group,co.option_value
+    ORDER BY total_customization_value DESC,times_selected DESC
+  `);
+
+  const [q8] = await pool.query(`
+    SELECT
+        order_id,
+        customer_id,
+        accepted_at,
+        deposit_due_at,
+        total_price,
+        deposit_paid,
+        ROUND(total_price*0.30,2) AS required_deposit,
+        ROUND(GREATEST(total_price*0.30-deposit_paid,0),2) AS deposit_shortfall
+    FROM v_overdue_deposits
+    ORDER BY deposit_due_at
+  `);
+
+  const [q9] = await pool.query(`
+    SELECT
+        h.order_id,
+        h.from_status,
+        h.to_status,
+        h.changed_at,
+        ROW_NUMBER() OVER (PARTITION BY h.order_id ORDER BY h.changed_at,h.history_id)
+            AS transition_number
+    FROM OrderStatusHistory h
+    ORDER BY h.order_id,transition_number
+  `);
+
+  return { q1, q2, q3, q4, q5, q6, q7, q8, q9 };
 }
 
 function serveStaticFile(req, res, distDir) {
@@ -359,7 +656,6 @@ function serveStaticFile(req, res, distDir) {
   const cleanRel = relativePath.replace(/^\/+/, '');
   let targetPath = path.resolve(resolvedDist, cleanRel || 'index.html');
 
-  // Path traversal protection
   if (targetPath !== resolvedDist && !targetPath.startsWith(resolvedDist + path.sep)) {
     res.writeHead(403);
     res.end('Forbidden');
@@ -393,8 +689,8 @@ function serveStaticFile(req, res, distDir) {
   fs.createReadStream(targetPath).pipe(res);
 }
 
-export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DIST_DIR } = {}) {
-  const db = initDatabase(dbPath);
+export async function createAppServer({ dbConfig = {}, distDir = DEFAULT_DIST_DIR } = {}) {
+  const pool = await initDatabase(dbConfig);
 
   const server = http.createServer(async (req, res) => {
     const method = req.method || 'GET';
@@ -412,17 +708,27 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
     }
 
     try {
-      const session = getSessionFromRequest(db, req);
+      const session = await getSessionFromRequest(pool, req);
 
       // Health check
       if (method === 'GET' && pathname === '/api/health') {
-        sendJson(res, 200, { ok: true });
+        await pool.query('SELECT 1');
+        sendJson(res, 200, { ok: true, database: 'mysql' });
         return;
       }
 
       // Bootstrap state
       if (method === 'GET' && pathname === '/api/bootstrap') {
-        sendJson(res, 200, buildBootstrapPayload(db, session));
+        const payload = await buildBootstrapPayload(pool, session);
+        sendJson(res, 200, payload);
+        return;
+      }
+
+      // Live SQL Lab 3 Business Analytics (03_business_queries.sql)
+      if (method === 'GET' && pathname === '/api/analytics') {
+        requireStaffRoles(session, STAFF_ROLES);
+        const queries = await runBusinessAnalyticsQueries(pool);
+        sendJson(res, 200, { ok: true, queries });
         return;
       }
 
@@ -435,9 +741,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const phone = body.phone ? String(body.phone).trim() : null;
         const defaultAddress = body.defaultAddress ? String(body.defaultAddress).trim() : null;
 
-        if (!fullName) {
-          throw new HttpError(400, 'NAME_REQUIRED', 'Full name is required.');
-        }
+        if (!fullName) throw new HttpError(400, 'NAME_REQUIRED', 'Full name is required.');
         if (!email || !EMAIL_REGEX.test(email)) {
           throw new HttpError(400, 'INVALID_EMAIL', 'Please enter a valid email address.');
         }
@@ -445,46 +749,51 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           throw new HttpError(400, 'PASSWORD_TOO_SHORT', 'Password must be at least 6 characters.');
         }
 
-        const existing = db
-          .prepare('SELECT customer_id FROM customers WHERE email = ?')
-          .get(email);
-        if (existing) {
+        const [existing] = await pool.execute(
+          'SELECT customer_id FROM Customers WHERE LOWER(email) = ?',
+          [email]
+        );
+        if (existing.length > 0) {
           throw new HttpError(409, 'EMAIL_EXISTS', 'This email address is already registered.');
         }
 
         const pwHash = hashPassword(password);
-        const nowIso = new Date().toISOString();
-        const info = db
-          .prepare(`
-            INSERT INTO customers (full_name, email, password_hash, phone, default_address, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-          `)
-          .run(fullName, email, pwHash, phone || null, defaultAddress || null, nowIso);
-        const customerId = Number(info.lastInsertRowid);
+        const customerId = await runTransaction(pool, async (conn) => {
+          const [resInsert] = await conn.execute(
+            'INSERT INTO Customers (full_name, email, password_hash) VALUES (?, ?, ?)',
+            [fullName, email, pwHash]
+          );
+          const cid = Number(resInsert.insertId);
+          await conn.execute(
+            'INSERT INTO CustomerProfiles (customer_id, phone, default_address) VALUES (?, ?, ?)',
+            [cid, phone || null, defaultAddress || null]
+          );
+          return cid;
+        });
 
-        const token = createSession(db, {
+        const token = await createSession(pool, {
           accountType: 'CUSTOMER',
           accountId: customerId,
           role: 'CUSTOMER',
         });
 
-        const customer = mapCustomerRow(
-          db
-            .prepare(
-              'SELECT customer_id, full_name, email, phone, default_address, created_at FROM customers WHERE customer_id = ?'
-            )
-            .get(customerId)
+        const [custRows] = await pool.execute(
+          `SELECT c.customer_id, c.full_name, c.email, cp.phone, cp.default_address, cp.created_at
+           FROM Customers c
+           LEFT JOIN CustomerProfiles cp ON cp.customer_id = c.customer_id
+           WHERE c.customer_id = ?`,
+          [customerId]
         );
         sendJson(
           res,
           201,
-          { ok: true, id: customerId, customer },
+          { ok: true, id: customerId, customer: mapCustomerRow(custRows[0]) },
           { 'Set-Cookie': buildSessionCookie(token) }
         );
         return;
       }
 
-      // Customer Login
+      // Customer Login (supports PBKDF2-HMAC-SHA256 from 02_data_seed.sql and scrypt)
       if (method === 'POST' && pathname === '/api/auth/login') {
         const body = await readJsonBody(req);
         const email = String(body.email ?? '').trim().toLowerCase();
@@ -492,11 +801,19 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         if (!email || !password) {
           throw new HttpError(400, 'CREDENTIALS_REQUIRED', 'Email and password are required.');
         }
-        const row = db.prepare('SELECT * FROM customers WHERE email = ?').get(email);
+        const [rows] = await pool.execute(
+          `SELECT c.customer_id, c.full_name, c.email, c.password_hash,
+                  cp.phone, cp.default_address, cp.created_at
+           FROM Customers c
+           LEFT JOIN CustomerProfiles cp ON cp.customer_id = c.customer_id
+           WHERE LOWER(c.email) = ?`,
+          [email]
+        );
+        const row = rows[0];
         if (!row || !verifyPassword(password, row.password_hash)) {
           throw new HttpError(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
         }
-        const token = createSession(db, {
+        const token = await createSession(pool, {
           accountType: 'CUSTOMER',
           accountId: row.customer_id,
           role: 'CUSTOMER',
@@ -513,7 +830,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
       // Logout
       if (method === 'POST' && pathname === '/api/auth/logout') {
         if (session?.token) {
-          deleteSession(db, session.token);
+          await deleteSession(pool, session.token);
         }
         sendJson(res, 200, { ok: true }, { 'Set-Cookie': buildClearSessionCookie() });
         return;
@@ -524,7 +841,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const custSession = requireCustomer(session);
         const body = await readJsonBody(req);
         const fullName = String(body.fullName ?? '').trim();
-        const phone = body.phone !== undefined ? (String(body.phone).trim() || null) : undefined;
+        const phone = body.phone !== undefined ? String(body.phone).trim() || null : undefined;
         const defaultAddress =
           body.defaultAddress !== undefined
             ? String(body.defaultAddress).trim() || null
@@ -536,9 +853,14 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           throw new HttpError(400, 'NAME_REQUIRED', 'Full name cannot be empty.');
         }
 
-        const existingRow = db
-          .prepare('SELECT * FROM customers WHERE customer_id = ?')
-          .get(custSession.accountId);
+        const [existingRows] = await pool.execute(
+          `SELECT c.*, cp.phone, cp.default_address
+           FROM Customers c
+           LEFT JOIN CustomerProfiles cp ON cp.customer_id = c.customer_id
+           WHERE c.customer_id = ?`,
+          [custSession.accountId]
+        );
+        const existingRow = existingRows[0];
         if (!existingRow) {
           throw new HttpError(404, 'NOT_FOUND', 'Customer record not found.');
         }
@@ -569,29 +891,31 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           nextHash = hashPassword(newPassword);
         }
 
-        db.prepare(`
-          UPDATE customers
-          SET full_name = ?,
-              phone = ?,
-              default_address = ?,
-              password_hash = ?
-          WHERE customer_id = ?
-        `).run(
-          fullName,
-          phone !== undefined ? phone : existingRow.phone,
-          defaultAddress !== undefined ? defaultAddress : existingRow.default_address,
-          nextHash,
-          custSession.accountId
-        );
+        await runTransaction(pool, async (conn) => {
+          await conn.execute(
+            'UPDATE Customers SET full_name = ?, password_hash = ? WHERE customer_id = ?',
+            [fullName, nextHash, custSession.accountId]
+          );
+          await conn.execute(
+            `INSERT INTO CustomerProfiles (customer_id, phone, default_address)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE phone = VALUES(phone), default_address = VALUES(default_address)`,
+            [
+              custSession.accountId,
+              phone !== undefined ? phone : existingRow.phone ?? null,
+              defaultAddress !== undefined ? defaultAddress : existingRow.default_address ?? null,
+            ]
+          );
+        });
 
-        const updated = mapCustomerRow(
-          db
-            .prepare(
-              'SELECT customer_id, full_name, email, phone, default_address, created_at FROM customers WHERE customer_id = ?'
-            )
-            .get(custSession.accountId)
+        const [updatedRows] = await pool.execute(
+          `SELECT c.customer_id, c.full_name, c.email, cp.phone, cp.default_address, cp.created_at
+           FROM Customers c
+           LEFT JOIN CustomerProfiles cp ON cp.customer_id = c.customer_id
+           WHERE c.customer_id = ?`,
+          [custSession.accountId]
         );
-        sendJson(res, 200, { ok: true, customer: updated });
+        sendJson(res, 200, { ok: true, customer: mapCustomerRow(updatedRows[0]) });
         return;
       }
 
@@ -600,14 +924,11 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const custSession = requireCustomer(session);
         const cid = custSession.accountId;
 
-        const qCount = db
-          .prepare('SELECT COUNT(*) AS count FROM quotations WHERE customer_id = ?')
-          .get(cid).count;
-        const oCount = db
-          .prepare('SELECT COUNT(*) AS count FROM orders WHERE customer_id = ?')
-          .get(cid).count;
-
-        if (qCount > 0 || oCount > 0) {
+        const [[qRow]] = await pool.execute(
+          'SELECT COUNT(*) AS count FROM Quotations WHERE customer_id = ?',
+          [cid]
+        );
+        if (Number(qRow.count) > 0) {
           throw new HttpError(
             409,
             'ACCOUNT_HAS_RECORDS',
@@ -615,9 +936,9 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           );
         }
 
-        runTransaction(db, () => {
-          deleteAccountSessions(db, 'CUSTOMER', cid);
-          db.prepare('DELETE FROM customers WHERE customer_id = ?').run(cid);
+        await runTransaction(pool, async (conn) => {
+          await deleteAccountSessions(conn, 'CUSTOMER', cid);
+          await conn.execute('DELETE FROM Customers WHERE customer_id = ?', [cid]);
         });
 
         sendJson(res, 200, { ok: true }, { 'Set-Cookie': buildClearSessionCookie() });
@@ -631,9 +952,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const email = String(body.email ?? '').trim().toLowerCase();
         const password = String(body.password ?? '');
 
-        if (!fullName) {
-          throw new HttpError(400, 'NAME_REQUIRED', 'Full name is required.');
-        }
+        if (!fullName) throw new HttpError(400, 'NAME_REQUIRED', 'Full name is required.');
         if (!email || !EMAIL_REGEX.test(email)) {
           throw new HttpError(400, 'INVALID_EMAIL', 'Please enter a valid email address.');
         }
@@ -641,32 +960,32 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           throw new HttpError(400, 'PASSWORD_TOO_SHORT', 'Password must be at least 6 characters.');
         }
 
-        const { staff, token } = runTransaction(db, () => {
-          const count = db.prepare('SELECT COUNT(*) AS count FROM staff_users').get().count;
-          if (count > 0) {
+        const staff = await runTransaction(pool, async (conn) => {
+          const [[cnt]] = await conn.query('SELECT COUNT(*) AS count FROM StaffUsers FOR UPDATE');
+          if (Number(cnt.count) > 0) {
             throw new HttpError(
               403,
               'SETUP_ALREADY_COMPLETE',
               'Initial store owner account has already been configured.'
             );
           }
-          const nowIso = new Date().toISOString();
-          const info = db
-            .prepare(`
-              INSERT INTO staff_users (full_name, email, password_hash, role, created_at)
-              VALUES (?, ?, ?, 'ADMIN', ?)
-            `)
-            .run(fullName, email, hashPassword(password), nowIso);
-          const staffId = Number(info.lastInsertRowid);
-          const createdToken = createSession(db, {
-            accountType: 'STAFF',
-            accountId: staffId,
-            role: 'ADMIN',
-          });
-          const staffRow = db
-            .prepare('SELECT staff_id, full_name, email, role, created_at FROM staff_users WHERE staff_id = ?')
-            .get(staffId);
-          return { staff: mapStaffRow(staffRow), token: createdToken };
+          const [ins] = await conn.execute(
+            `INSERT INTO StaffUsers (full_name, email, password_hash, role)
+             VALUES (?, ?, ?, 'ADMIN')`,
+            [fullName, email, hashPassword(password)]
+          );
+          const staffId = Number(ins.insertId);
+          const [rows] = await conn.execute(
+            'SELECT staff_id, full_name, email, role, created_at FROM StaffUsers WHERE staff_id = ?',
+            [staffId]
+          );
+          return mapStaffRow(rows[0]);
+        });
+
+        const token = await createSession(pool, {
+          accountType: 'STAFF',
+          accountId: staff.staff_id,
+          role: 'ADMIN',
         });
 
         sendJson(
@@ -686,11 +1005,14 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         if (!email || !password) {
           throw new HttpError(400, 'CREDENTIALS_REQUIRED', 'Email and password are required.');
         }
-        const row = db.prepare('SELECT * FROM staff_users WHERE email = ?').get(email);
+        const [rows] = await pool.execute('SELECT * FROM StaffUsers WHERE LOWER(email) = ?', [
+          email,
+        ]);
+        const row = rows[0];
         if (!row || !verifyPassword(password, row.password_hash)) {
           throw new HttpError(401, 'INVALID_CREDENTIALS', 'Invalid staff email or password.');
         }
-        const token = createSession(db, {
+        const token = await createSession(pool, {
           accountType: 'STAFF',
           accountId: row.staff_id,
           role: row.role,
@@ -725,20 +1047,23 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           WAREHOUSE_OFFICER: { name: 'Depo Sorumlusu', email: 'warehouse@geppetto.workshop' },
         }[role];
 
-        let staffRow = db.prepare('SELECT * FROM staff_users WHERE email = ?').get(roleMeta.email);
+        let [rows] = await pool.execute('SELECT * FROM StaffUsers WHERE LOWER(email) = ?', [
+          roleMeta.email,
+        ]);
+        let staffRow = rows[0];
         if (!staffRow) {
-          const info = db
-            .prepare(`
-              INSERT INTO staff_users (full_name, email, password_hash, role, created_at)
-              VALUES (?, ?, ?, ?, ?)
-            `)
-            .run(roleMeta.name, roleMeta.email, hashPassword('geppetto2026'), role, new Date().toISOString());
-          staffRow = db
-            .prepare('SELECT * FROM staff_users WHERE staff_id = ?')
-            .get(Number(info.lastInsertRowid));
+          const [ins] = await pool.execute(
+            `INSERT INTO StaffUsers (full_name, email, password_hash, role)
+             VALUES (?, ?, ?, ?)`,
+            [roleMeta.name, roleMeta.email, hashPassword('geppetto2026'), role]
+          );
+          [rows] = await pool.execute('SELECT * FROM StaffUsers WHERE staff_id = ?', [
+            Number(ins.insertId),
+          ]);
+          staffRow = rows[0];
         }
 
-        const token = createSession(db, {
+        const token = await createSession(pool, {
           accountType: 'STAFF',
           accountId: staffRow.staff_id,
           role: staffRow.role,
@@ -762,9 +1087,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const password = String(body.password ?? '');
         const role = String(body.role ?? '').trim();
 
-        if (!fullName) {
-          throw new HttpError(400, 'NAME_REQUIRED', 'Full name is required.');
-        }
+        if (!fullName) throw new HttpError(400, 'NAME_REQUIRED', 'Full name is required.');
         if (!email || !EMAIL_REGEX.test(email)) {
           throw new HttpError(400, 'INVALID_EMAIL', 'Please enter a valid email address.');
         }
@@ -775,25 +1098,25 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           throw new HttpError(400, 'INVALID_INPUT', 'Invalid staff role.');
         }
 
-        const existing = db.prepare('SELECT staff_id FROM staff_users WHERE email = ?').get(email);
-        if (existing) {
+        const [existing] = await pool.execute(
+          'SELECT staff_id FROM StaffUsers WHERE LOWER(email) = ?',
+          [email]
+        );
+        if (existing.length > 0) {
           throw new HttpError(409, 'EMAIL_EXISTS', 'A staff member with this email already exists.');
         }
 
-        const nowIso = new Date().toISOString();
-        const info = db
-          .prepare(`
-            INSERT INTO staff_users (full_name, email, password_hash, role, created_at)
-            VALUES (?, ?, ?, ?, ?)
-          `)
-          .run(fullName, email, hashPassword(password), role, nowIso);
-        const staffId = Number(info.lastInsertRowid);
-        const staff = mapStaffRow(
-          db
-            .prepare('SELECT staff_id, full_name, email, role, created_at FROM staff_users WHERE staff_id = ?')
-            .get(staffId)
+        const [ins] = await pool.execute(
+          `INSERT INTO StaffUsers (full_name, email, password_hash, role)
+           VALUES (?, ?, ?, ?)`,
+          [fullName, email, hashPassword(password), role]
         );
-        sendJson(res, 201, { ok: true, id: staffId, staff });
+        const staffId = Number(ins.insertId);
+        const [rows] = await pool.execute(
+          'SELECT staff_id, full_name, email, role, created_at FROM StaffUsers WHERE staff_id = ?',
+          [staffId]
+        );
+        sendJson(res, 201, { ok: true, id: staffId, staff: mapStaffRow(rows[0]) });
         return;
       }
 
@@ -806,46 +1129,54 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           throw new HttpError(400, 'CANNOT_DELETE_SELF', 'You cannot remove your own active session account.');
         }
 
-        const target = db.prepare('SELECT * FROM staff_users WHERE staff_id = ?').get(targetId);
-        if (!target) {
-          throw new HttpError(404, 'NOT_FOUND', 'Staff user not found.');
-        }
+        const [rows] = await pool.execute('SELECT * FROM StaffUsers WHERE staff_id = ?', [targetId]);
+        const target = rows[0];
+        if (!target) throw new HttpError(404, 'NOT_FOUND', 'Staff user not found.');
 
         if (target.role === 'ADMIN') {
-          const adminCount = db
-            .prepare("SELECT COUNT(*) AS count FROM staff_users WHERE role = 'ADMIN'")
-            .get().count;
-          if (adminCount <= 1) {
+          const [[cnt]] = await pool.query(
+            "SELECT COUNT(*) AS count FROM StaffUsers WHERE role = 'ADMIN'"
+          );
+          if (Number(cnt.count) <= 1) {
             throw new HttpError(409, 'LAST_ADMIN_REQUIRED', 'At least one admin account must remain.');
           }
         }
 
-        runTransaction(db, () => {
-          deleteAccountSessions(db, 'STAFF', targetId);
-          db.prepare('DELETE FROM staff_users WHERE staff_id = ?').run(targetId);
+        await runTransaction(pool, async (conn) => {
+          await deleteAccountSessions(conn, 'STAFF', targetId);
+          await conn.execute('DELETE FROM StaffUsers WHERE staff_id = ?', [targetId]);
         });
         sendJson(res, 200, { ok: true });
         return;
       }
 
-      // Customer: Request Quotation
+      // Customer: Request Quotation (prices frozen in base_price_at_quote & extra_cost_at_quote)
       if (method === 'POST' && pathname === '/api/quotations') {
         const custSession = requireCustomer(session);
         const body = await readJsonBody(req);
         const productId = parseIntParam(body.productId, 'product ID');
         const rawOptionIds = Array.isArray(body.optionIds) ? body.optionIds : [];
 
-        const product = db.prepare('SELECT * FROM products WHERE product_id = ?').get(productId);
-        if (!product) {
+        const [prodRows] = await pool.execute(
+          `SELECT p.*, pm.default_delivery_fee
+           FROM Products p
+           LEFT JOIN ProductCatalogMeta pm ON pm.product_id = p.product_id
+           WHERE p.product_id = ?`,
+          [productId]
+        );
+        const productRow = prodRows[0];
+        if (!productRow) {
           throw new HttpError(404, 'NOT_FOUND', 'Selected product was not found.');
         }
+        const mappedProduct = mapProductRow(productRow);
 
-        const productOptRows = db
-          .prepare('SELECT option_id FROM customization_options WHERE product_id = ?')
-          .all(productId);
-        const allowedOptSet = new Set(productOptRows.map((o) => o.option_id));
+        const [productOptRows] = await pool.execute(
+          'SELECT option_id, extra_cost FROM CustomizationOptions WHERE product_id = ?',
+          [productId]
+        );
+        const optCostMap = new Map(productOptRows.map((o) => [Number(o.option_id), Number(o.extra_cost)]));
         const parsedOptionIds = rawOptionIds.map((x) => Number(x));
-        if (parsedOptionIds.some((id) => !Number.isInteger(id) || !allowedOptSet.has(id))) {
+        if (parsedOptionIds.some((id) => !Number.isInteger(id) || !optCostMap.has(id))) {
           throw new HttpError(
             400,
             'INVALID_OPTION',
@@ -853,38 +1184,33 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           );
         }
         const uniqueOptionIds = Array.from(new Set(parsedOptionIds));
+        if (productOptRows.length > 0 && uniqueOptionIds.length === 0) {
+          throw new HttpError(
+            400,
+            'INVALID_INPUT',
+            'Please select at least one customization option for this product.'
+          );
+        }
 
-        const now = new Date();
-        const validUntil = new Date(now.getTime() + QUOTATION_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
-
-        const quotationId = runTransaction(db, () => {
-          const bomRows = db
-            .prepare('SELECT * FROM product_materials WHERE product_id = ?')
-            .all(productId);
-          const shipments = db
-            .prepare('SELECT * FROM shipments WHERE qty_remaining > 0 ORDER BY received_at ASC, shipment_id ASC')
-            .all();
-          const materialCostSnapshot = calculateFifoMaterialCost(bomRows, shipments);
-
-          const info = db
-            .prepare(`
-              INSERT INTO quotations (customer_id, product_id, revision_of, delivery_fee, material_cost_snapshot, status, issued_at, valid_until, accepted_at)
-              VALUES (?, ?, NULL, ?, ?, 'ISSUED', ?, ?, NULL)
-            `)
-            .run(
+        const quotationId = await runTransaction(pool, async (conn) => {
+          const [ins] = await conn.execute(
+            `INSERT INTO Quotations
+               (customer_id, product_id, revision_of, base_price_at_quote, delivery_fee, status, issued_at, valid_until, accepted_at)
+             VALUES (?, ?, NULL, ?, ?, 'ISSUED', NOW(), DATE_ADD(NOW(), INTERVAL ? DAY), NULL)`,
+            [
               custSession.accountId,
               productId,
-              product.default_delivery_fee,
-              materialCostSnapshot,
-              now.toISOString(),
-              validUntil.toISOString()
-            );
-          const qId = Number(info.lastInsertRowid);
-          const insOpt = db.prepare(
-            'INSERT INTO quotation_options (quotation_id, option_id) VALUES (?, ?)'
+              mappedProduct.base_price,
+              mappedProduct.default_delivery_fee,
+              QUOTATION_VALIDITY_DAYS,
+            ]
           );
+          const qId = Number(ins.insertId);
           for (const optId of uniqueOptionIds) {
-            insOpt.run(qId, optId);
+            await conn.execute(
+              'INSERT INTO QuotationOptions (quotation_id, option_id, extra_cost_at_quote) VALUES (?, ?, ?)',
+              [qId, optId, optCostMap.get(optId) ?? 0]
+            );
           }
           return qId;
         });
@@ -893,7 +1219,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         return;
       }
 
-      // Customer: Accept Quotation -> Order
+      // Customer: Accept Quotation -> Order (supports BR-12 revision upgrade on existing CONFIRMED order)
       const acceptMatch = pathname.match(/^\/api\/quotations\/(\d+)\/accept$/);
       if (method === 'POST' && acceptMatch) {
         const custSession = requireCustomer(session);
@@ -908,42 +1234,74 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           );
         }
 
-        const orderId = runTransaction(db, () => {
-          const quotation = db
-            .prepare('SELECT * FROM quotations WHERE quotation_id = ?')
-            .get(quotationId);
-          if (!quotation) {
-            throw new HttpError(404, 'NOT_FOUND', 'Quotation not found.');
-          }
-          if (quotation.customer_id !== custSession.accountId) {
+        const orderId = await runTransaction(pool, async (conn) => {
+          const [qRows] = await conn.execute(
+            'SELECT * FROM Quotations WHERE quotation_id = ? FOR UPDATE',
+            [quotationId]
+          );
+          const quotation = qRows[0];
+          if (!quotation) throw new HttpError(404, 'NOT_FOUND', 'Quotation not found.');
+          if (Number(quotation.customer_id) !== custSession.accountId) {
             throw new HttpError(403, 'FORBIDDEN', 'You can only accept your own quotations.');
           }
-          const orders = db
-            .prepare('SELECT * FROM orders WHERE quotation_id = ?')
-            .all(quotationId);
-          const check = canAcceptQuotation(quotation, orders);
+
+          const [existingOrders] = await conn.execute(
+            'SELECT * FROM Orders WHERE quotation_id = ?',
+            [quotationId]
+          );
+          const check = canAcceptQuotation(quotation, existingOrders);
           if (!check.allowed) {
             throw new HttpError(409, check.code, check.message);
           }
 
-          const nowIso = new Date().toISOString();
-          db.prepare(
-            "UPDATE quotations SET status = 'ACCEPTED', accepted_at = ? WHERE quotation_id = ?"
-          ).run(nowIso, quotationId);
+          // Mark quotation ACCEPTED within [issued_at, valid_until]
+          await conn.execute(
+            "UPDATE Quotations SET status = 'ACCEPTED', accepted_at = NOW() WHERE quotation_id = ?",
+            [quotationId]
+          );
 
-          const orderInfo = db
-            .prepare(`
-              INSERT INTO orders (quotation_id, customer_id, delivery_address, status, created_at)
-              VALUES (?, ?, ?, 'CONFIRMED', ?)
-            `)
-            .run(quotationId, custSession.accountId, deliveryAddress, nowIso);
-          const newOrderId = Number(orderInfo.lastInsertRowid);
+          // Check if an ancestor revision already has an active CONFIRMED order (BR-12)
+          const [chainOrders] = await conn.execute(
+            `WITH RECURSIVE chain AS (
+               SELECT quotation_id, revision_of FROM Quotations WHERE quotation_id = ?
+               UNION ALL
+               SELECT q.quotation_id, q.revision_of FROM Quotations q JOIN chain c ON q.quotation_id = c.revision_of
+             )
+             SELECT o.order_id, o.status
+             FROM chain c
+             JOIN Orders o ON o.quotation_id = c.quotation_id
+             WHERE o.status <> 'CANCELLED'
+             LIMIT 1`,
+            [quotationId]
+          );
 
-          db.prepare(`
-            INSERT INTO order_status_history (order_id, status, changed_at, changed_by_role, note)
-            VALUES (?, 'CONFIRMED', ?, 'CUSTOMER', ?)
-          `).run(newOrderId, nowIso, `Quotation #Q-${quotationId} accepted by customer.`);
+          if (chainOrders.length > 0) {
+            const activeOrder = chainOrders[0];
+            await conn.execute(
+              'UPDATE Orders SET quotation_id = ?, delivery_address = ? WHERE order_id = ?',
+              [quotationId, deliveryAddress, activeOrder.order_id]
+            );
+            return Number(activeOrder.order_id);
+          }
 
+          // trg_orders_ai automatically logs CONFIRMED into OrderStatusHistory
+          const [orderIns] = await conn.execute(
+            `INSERT INTO Orders (quotation_id, status, delivery_address)
+             VALUES (?, 'CONFIRMED', ?)`,
+            [quotationId, deliveryAddress]
+          );
+          const newOrderId = Number(orderIns.insertId);
+          const [[histRow]] = await conn.execute(
+            'SELECT MAX(history_id) AS hid FROM OrderStatusHistory WHERE order_id = ?',
+            [newOrderId]
+          );
+          if (histRow?.hid) {
+            await conn.execute(
+              `INSERT INTO OrderStatusHistoryMeta (history_id, changed_by_role, note)
+               VALUES (?, 'CUSTOMER', ?)`,
+              [histRow.hid, `Quotation #Q-${quotationId} accepted by customer.`]
+            );
+          }
           return newOrderId;
         });
 
@@ -951,7 +1309,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         return;
       }
 
-      // Customer: Pay Deposit or Balance
+      // Customer: Pay Deposit or Balance (trg_payments_bi enforces rules)
       const payMatch = pathname.match(/^\/api\/orders\/(\d+)\/payments$/);
       if (method === 'POST' && payMatch) {
         const custSession = requireCustomer(session);
@@ -965,26 +1323,36 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           throw new HttpError(400, 'INVALID_INPUT', 'Invalid payment type.');
         }
 
-        const result = runTransaction(db, () => {
-          const order = db.prepare('SELECT * FROM orders WHERE order_id = ?').get(orderId);
+        const result = await runTransaction(pool, async (conn) => {
+          const [orderRows] = await conn.execute(
+            `SELECT o.*, q.customer_id, q.accepted_at
+             FROM Orders o
+             JOIN Quotations q ON q.quotation_id = o.quotation_id
+             WHERE o.order_id = ? FOR UPDATE`,
+            [orderId]
+          );
+          const order = orderRows[0];
           if (!order) throw new HttpError(404, 'NOT_FOUND', 'Order not found.');
-          if (order.customer_id !== custSession.accountId) {
+          if (Number(order.customer_id) !== custSession.accountId) {
             throw new HttpError(403, 'FORBIDDEN', 'You can only pay for your own orders.');
           }
           if (order.status === 'CANCELLED') {
             throw new HttpError(409, 'ORDER_CANCELLED', 'Cannot pay for a cancelled order.');
           }
 
-          const quotation = db
-            .prepare('SELECT * FROM quotations WHERE quotation_id = ?')
-            .get(order.quotation_id);
+          const [qRows] = await conn.execute(
+            'SELECT * FROM Quotations WHERE quotation_id = ?',
+            [order.quotation_id]
+          );
+          const quotation = qRows[0];
           if (!quotation) throw new HttpError(404, 'NOT_FOUND', 'Linked quotation not found.');
 
-          const { pricing } = getQuotationPricingFromDb(db, quotation);
-          const allPayments = db
-            .prepare('SELECT * FROM payments WHERE order_id = ?')
-            .all(orderId);
-          const financials = calculateOrderFinancials(order, pricing, allPayments);
+          const { pricing } = await getQuotationPricingFromDb(conn, quotation);
+          const [allPayments] = await conn.execute('SELECT * FROM Payments WHERE order_id = ?', [
+            orderId,
+          ]);
+          const mappedOrder = mapOrderRow(order);
+          const financials = calculateOrderFinancials(mappedOrder, pricing, allPayments.map(mapPaymentRow));
 
           let amount = 0;
           if (paymentType === 'DEPOSIT') {
@@ -1008,14 +1376,17 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
             ? `${methodTag} (${txnCode}) — ${customNote}`
             : `${methodTag} (${txnCode})`;
 
-          const info = db
-            .prepare(`
-              INSERT INTO payments (order_id, payment_type, amount, paid_at, reference_note)
-              VALUES (?, ?, ?, ?, ?)
-            `)
-            .run(orderId, paymentType, amount, new Date().toISOString(), referenceNote);
+          const [payIns] = await conn.execute(
+            'INSERT INTO Payments (order_id, payment_type, amount) VALUES (?, ?, ?)',
+            [orderId, paymentType, amount]
+          );
+          const paymentId = Number(payIns.insertId);
+          await conn.execute(
+            'INSERT INTO PaymentMeta (payment_id, reference_note) VALUES (?, ?)',
+            [paymentId, referenceNote]
+          );
 
-          return { paymentId: Number(info.lastInsertRowid), amount, txnCode };
+          return { paymentId, amount };
         });
 
         sendJson(res, 201, { ok: true, id: result.paymentId, amount: result.amount });
@@ -1025,47 +1396,73 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
       // Customer / Staff: View Orders (BR-07)
       if (method === 'GET' && pathname === '/api/orders') {
         const auth = requireSession(session);
-        const orders =
+        const [orders] =
           auth.accountType === 'CUSTOMER'
-            ? db.prepare('SELECT * FROM orders WHERE customer_id = ? ORDER BY order_id DESC').all(auth.accountId)
-            : db.prepare('SELECT * FROM orders ORDER BY order_id DESC').all();
-        sendJson(res, 200, { ok: true, orders });
+            ? await pool.execute(
+                `SELECT o.*, q.customer_id, q.accepted_at
+                 FROM Orders o
+                 JOIN Quotations q ON q.quotation_id = o.quotation_id
+                 WHERE q.customer_id = ?
+                 ORDER BY o.order_id DESC`,
+                [auth.accountId]
+              )
+            : await pool.query(
+                `SELECT o.*, q.customer_id, q.accepted_at
+                 FROM Orders o
+                 JOIN Quotations q ON q.quotation_id = o.quotation_id
+                 ORDER BY o.order_id DESC`
+              );
+        sendJson(res, 200, { ok: true, orders: orders.map(mapOrderRow) });
         return;
       }
 
-      // Customer: Cancel Order (supports both POST /cancel and PATCH /cancel per report)
+      // Customer: Cancel Order (trg_orders_bu enforces BR-08/BR-09, trg_orders_au logs history)
       const cancelMatch = pathname.match(/^\/api\/orders\/(\d+)\/cancel$/);
       if ((method === 'POST' || method === 'PATCH') && cancelMatch) {
         const custSession = requireCustomer(session);
         const orderId = parseIntParam(cancelMatch[1], 'order ID');
 
-        runTransaction(db, () => {
-          const order = db.prepare('SELECT * FROM orders WHERE order_id = ?').get(orderId);
+        await runTransaction(pool, async (conn) => {
+          const [orderRows] = await conn.execute(
+            `SELECT o.*, q.customer_id
+             FROM Orders o
+             JOIN Quotations q ON q.quotation_id = o.quotation_id
+             WHERE o.order_id = ? FOR UPDATE`,
+            [orderId]
+          );
+          const order = orderRows[0];
           if (!order) throw new HttpError(404, 'NOT_FOUND', 'Order not found.');
-          if (order.customer_id !== custSession.accountId) {
+          if (Number(order.customer_id) !== custSession.accountId) {
             throw new HttpError(403, 'FORBIDDEN', 'You can only cancel your own orders.');
           }
-          const optionCount = db
-            .prepare('SELECT COUNT(*) AS count FROM quotation_options WHERE quotation_id = ?')
-            .get(order.quotation_id).count;
-          const check = canCancelOrder(order, optionCount);
+          const [[optCountRow]] = await conn.execute(
+            'SELECT COUNT(*) AS count FROM QuotationOptions WHERE quotation_id = ?',
+            [order.quotation_id]
+          );
+          const check = canCancelOrder(order, Number(optCountRow.count));
           if (!check.allowed) {
             throw new HttpError(409, check.code, check.message);
           }
 
-          const nowIso = new Date().toISOString();
-          db.prepare("UPDATE orders SET status = 'CANCELLED' WHERE order_id = ?").run(orderId);
-          db.prepare(`
-            INSERT INTO order_status_history (order_id, status, changed_at, changed_by_role, note)
-            VALUES (?, 'CANCELLED', ?, 'CUSTOMER', ?)
-          `).run(orderId, nowIso, check.message);
+          await conn.execute("UPDATE Orders SET status = 'CANCELLED' WHERE order_id = ?", [orderId]);
+          const [[histRow]] = await conn.execute(
+            'SELECT MAX(history_id) AS hid FROM OrderStatusHistory WHERE order_id = ?',
+            [orderId]
+          );
+          if (histRow?.hid) {
+            await conn.execute(
+              `INSERT INTO OrderStatusHistoryMeta (history_id, changed_by_role, note)
+               VALUES (?, 'CUSTOMER', ?)`,
+              [histRow.hid, check.message]
+            );
+          }
         });
 
         sendJson(res, 200, { ok: true });
         return;
       }
 
-      // Accountant / Admin: Create Design Revision (supports /revisions and /revise)
+      // Accountant / Admin: Create Design Revision
       const reviseMatch = pathname.match(/^\/api\/quotations\/(\d+)\/(?:revisions|revise)$/);
       if (method === 'POST' && reviseMatch) {
         requireStaffRoles(session, ['ADMIN', 'ACCOUNTANT']);
@@ -1078,10 +1475,12 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           throw new HttpError(400, 'INVALID_INPUT', 'Delivery fee must be 0 or greater.');
         }
 
-        const newQuotationId = runTransaction(db, () => {
-          const source = db
-            .prepare('SELECT * FROM quotations WHERE quotation_id = ?')
-            .get(sourceId);
+        const newQuotationId = await runTransaction(pool, async (conn) => {
+          const [sRows] = await conn.execute(
+            'SELECT * FROM Quotations WHERE quotation_id = ? FOR UPDATE',
+            [sourceId]
+          );
+          const source = sRows[0];
           if (!source) throw new HttpError(404, 'NOT_FOUND', 'Source quotation not found.');
           if (source.status === 'SUPERSEDED') {
             throw new HttpError(
@@ -1091,42 +1490,46 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
             );
           }
 
-          const productOptRows = db
-            .prepare('SELECT option_id FROM customization_options WHERE product_id = ?')
-            .all(source.product_id);
-          const allowedOptSet = new Set(productOptRows.map((o) => o.option_id));
+          const [productOptRows] = await conn.execute(
+            'SELECT option_id, extra_cost FROM CustomizationOptions WHERE product_id = ?',
+            [source.product_id]
+          );
+          const optCostMap = new Map(productOptRows.map((o) => [Number(o.option_id), Number(o.extra_cost)]));
           const uniqueOptionIds = Array.from(
-            new Set(rawOptionIds.map((x) => Number(x)).filter((x) => allowedOptSet.has(x)))
+            new Set(rawOptionIds.map((x) => Number(x)).filter((x) => optCostMap.has(x)))
+          );
+          if (productOptRows.length > 0 && uniqueOptionIds.length === 0) {
+            throw new HttpError(
+              400,
+              'INVALID_INPUT',
+              'Revised quotation must include at least one customization option.'
+            );
+          }
+
+          await conn.execute(
+            "UPDATE Quotations SET status = 'SUPERSEDED' WHERE quotation_id = ?",
+            [sourceId]
           );
 
-          const now = new Date();
-          const validUntil = new Date(
-            now.getTime() + QUOTATION_VALIDITY_DAYS * 24 * 60 * 60 * 1000
-          );
-
-          db.prepare("UPDATE quotations SET status = 'SUPERSEDED' WHERE quotation_id = ?").run(
-            sourceId
-          );
-
-          const info = db
-            .prepare(`
-              INSERT INTO quotations (customer_id, product_id, revision_of, delivery_fee, status, issued_at, valid_until, accepted_at)
-              VALUES (?, ?, ?, ?, 'ISSUED', ?, ?, NULL)
-            `)
-            .run(
+          const [ins] = await conn.execute(
+            `INSERT INTO Quotations
+               (customer_id, product_id, revision_of, base_price_at_quote, delivery_fee, status, issued_at, valid_until, accepted_at)
+             VALUES (?, ?, ?, ?, ?, 'ISSUED', NOW(), DATE_ADD(NOW(), INTERVAL ? DAY), NULL)`,
+            [
               source.customer_id,
               source.product_id,
               sourceId,
+              source.base_price_at_quote,
               roundCurrency(deliveryFee),
-              now.toISOString(),
-              validUntil.toISOString()
-            );
-          const qId = Number(info.lastInsertRowid);
-          const insOpt = db.prepare(
-            'INSERT INTO quotation_options (quotation_id, option_id) VALUES (?, ?)'
+              QUOTATION_VALIDITY_DAYS,
+            ]
           );
+          const qId = Number(ins.insertId);
           for (const optId of uniqueOptionIds) {
-            insOpt.run(qId, optId);
+            await conn.execute(
+              'INSERT INTO QuotationOptions (quotation_id, option_id, extra_cost_at_quote) VALUES (?, ?, ?)',
+              [qId, optId, optCostMap.get(optId) ?? 0]
+            );
           }
           return qId;
         });
@@ -1135,7 +1538,7 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         return;
       }
 
-      // Accountant / Admin: Issue Refund (supports /refunds and /refund)
+      // Accountant / Admin: Issue Refund (trg_payments_bi enforces RefundPolicies)
       const refundMatch = pathname.match(/^\/api\/orders\/(\d+)\/refunds?$/);
       if (method === 'POST' && refundMatch) {
         requireStaffRoles(session, ['ADMIN', 'ACCOUNTANT']);
@@ -1144,8 +1547,15 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const amount = Number(body.amount);
         const note = String(body.note ?? '').trim() || 'Cancellation refund issued by Accountant';
 
-        const paymentId = runTransaction(db, () => {
-          const order = db.prepare('SELECT * FROM orders WHERE order_id = ?').get(orderId);
+        const paymentId = await runTransaction(pool, async (conn) => {
+          const [orderRows] = await conn.execute(
+            `SELECT o.*, q.customer_id, q.accepted_at
+             FROM Orders o
+             JOIN Quotations q ON q.quotation_id = o.quotation_id
+             WHERE o.order_id = ? FOR UPDATE`,
+            [orderId]
+          );
+          const order = orderRows[0];
           if (!order) throw new HttpError(404, 'NOT_FOUND', 'Order not found.');
           if (order.status !== 'CANCELLED') {
             throw new HttpError(
@@ -1154,34 +1564,67 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
               'Refunds can only be issued for cancelled orders.'
             );
           }
-          const quotation = db
-            .prepare('SELECT * FROM quotations WHERE quotation_id = ?')
-            .get(order.quotation_id);
-          if (!quotation) throw new HttpError(404, 'NOT_FOUND', 'Linked quotation not found.');
 
-          const { pricing } = getQuotationPricingFromDb(db, quotation);
-          const orderPayments = db.prepare('SELECT * FROM payments WHERE order_id = ?').all(orderId);
-          const financials = calculateOrderFinancials(order, pricing, orderPayments);
-
-          const err = validateRefundAmount(amount, financials.refundableAmount);
-          if (err) {
-            throw new HttpError(400, err.code, err.message);
+          const [cancelHistRows] = await conn.execute(
+            `SELECT from_status, changed_at
+             FROM OrderStatusHistory
+             WHERE order_id = ? AND to_status = 'CANCELLED'
+             ORDER BY history_id DESC LIMIT 1`,
+            [orderId]
+          );
+          const cancelHist = cancelHistRows[0];
+          let refundPercent = 100;
+          if (cancelHist?.from_status) {
+            const [polRows] = await conn.execute(
+              `SELECT refund_percent
+               FROM RefundPolicies
+               WHERE from_status = ? AND effective_from <= ?
+               ORDER BY effective_from DESC LIMIT 1`,
+              [cancelHist.from_status, cancelHist.changed_at]
+            );
+            if (polRows[0]) {
+              refundPercent = Number(polRows[0].refund_percent);
+            }
           }
 
-          const info = db
-            .prepare(`
-              INSERT INTO payments (order_id, payment_type, amount, paid_at, reference_note)
-              VALUES (?, 'REFUND', ?, ?, ?)
-            `)
-            .run(orderId, roundCurrency(amount), new Date().toISOString(), note);
-          return Number(info.lastInsertRowid);
+          const [qRows] = await conn.execute(
+            'SELECT * FROM Quotations WHERE quotation_id = ?',
+            [order.quotation_id]
+          );
+          const { pricing } = await getQuotationPricingFromDb(conn, qRows[0]);
+          const [orderPayments] = await conn.execute(
+            'SELECT * FROM Payments WHERE order_id = ?',
+            [orderId]
+          );
+          const financials = calculateOrderFinancials(
+            mapOrderRow(order),
+            pricing,
+            orderPayments.map(mapPaymentRow)
+          );
+          const maxPolicyRefund = roundCurrency(
+            Math.max(0, (financials.grossPaid * refundPercent) / 100 - financials.refundTotal)
+          );
+
+          const err = validateRefundAmount(amount, maxPolicyRefund);
+          if (err) throw new HttpError(400, err.code, err.message);
+
+          const [payIns] = await conn.execute(
+            "INSERT INTO Payments (order_id, payment_type, amount) VALUES (?, 'REFUND', ?)",
+            [orderId, roundCurrency(amount)]
+          );
+          const pId = Number(payIns.insertId);
+          await conn.execute('INSERT INTO PaymentMeta (payment_id, reference_note) VALUES (?, ?)', [
+            pId,
+            note,
+          ]);
+          return pId;
         });
 
         sendJson(res, 201, { ok: true, id: paymentId });
         return;
       }
 
-      // Production / QC / Admin: Order Status Transition (supports POST /transition and PATCH /status)
+      // Production / QC / Admin: Order Status Transition (MySQL triggers enforce BR-04, BR-05 FIFO, BR-06, BR-10, BR-11, BR-12)
       const transitionMatch = pathname.match(/^\/api\/orders\/(\d+)\/(?:transition|status)$/);
       if ((method === 'POST' || method === 'PATCH') && transitionMatch) {
         const staffSession = requireStaffRoles(session, [
@@ -1194,11 +1637,14 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const targetStatus = String(body.targetStatus ?? '').trim();
         const note = String(body.note ?? '').trim();
 
-        runTransaction(db, () => {
-          const order = db.prepare('SELECT * FROM orders WHERE order_id = ?').get(orderId);
+        await runTransaction(pool, async (conn) => {
+          const [orderRows] = await conn.execute(
+            'SELECT * FROM Orders WHERE order_id = ? FOR UPDATE',
+            [orderId]
+          );
+          const order = orderRows[0];
           if (!order) throw new HttpError(404, 'NOT_FOUND', 'Order not found.');
 
-          // Role authorization per transition
           if (staffSession.role === 'QUALITY_INSPECTOR') {
             if (!(order.status === 'QUALITY_CHECK' && targetStatus === 'READY_FOR_DELIVERY')) {
               throw new HttpError(
@@ -1209,97 +1655,40 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
             }
           }
 
-          const quotation = db
-            .prepare('SELECT * FROM quotations WHERE quotation_id = ?')
-            .get(order.quotation_id);
-          if (!quotation) throw new HttpError(404, 'NOT_FOUND', 'Linked quotation not found.');
+          await conn.execute('UPDATE Orders SET status = ? WHERE order_id = ?', [
+            targetStatus,
+            orderId,
+          ]);
 
-          const { pricing } = getQuotationPricingFromDb(db, quotation);
-          const orderPayments = db.prepare('SELECT * FROM payments WHERE order_id = ?').all(orderId);
-          const financials = calculateOrderFinancials(order, pricing, orderPayments);
-          const bomRows = db
-            .prepare('SELECT * FROM product_materials WHERE product_id = ?')
-            .all(quotation.product_id);
-          const materials = db.prepare('SELECT * FROM materials').all();
-
-          if (order.status === 'CONFIRMED' && targetStatus === 'IN_PRODUCTION') {
-            const readiness = evaluateProductionReadiness(order, financials, bomRows, materials);
-            if (!readiness.canStart) {
-              throw new HttpError(
-                409,
-                readiness.blockingCode || 'PRODUCTION_BLOCKED',
-                readiness.blockingReasons.join(' ')
-              );
-            }
-            const updMat = db.prepare(
-              'UPDATE materials SET qty_on_hand = ? WHERE material_id = ?'
-            );
-            const updShip = db.prepare(
-              'UPDATE shipments SET qty_remaining = ? WHERE shipment_id = ?'
-            );
-            const getMatShipments = db.prepare(
-              'SELECT * FROM shipments WHERE material_id = ? AND qty_remaining > 0 ORDER BY received_at ASC, shipment_id ASC'
-            );
-
-            for (const bom of bomRows) {
-              // Deduct from oldest shipments first (FIFO)
-              let toDeduct = bom.qty_required;
-              const batches = getMatShipments.all(bom.material_id);
-              for (const batch of batches) {
-                if (toDeduct <= 0) break;
-                const take = Math.min(toDeduct, batch.qty_remaining);
-                updShip.run(roundCurrency(batch.qty_remaining - take), batch.shipment_id);
-                toDeduct = roundCurrency(toDeduct - take);
-              }
-
-              const mat = materials.find((m) => m.material_id === bom.material_id);
-              if (mat) {
-                const nextQty = Math.max(0, roundCurrency(mat.qty_on_hand - bom.qty_required));
-                updMat.run(nextQty, mat.material_id);
-              }
-            }
-          } else if (order.status === 'IN_PRODUCTION' && targetStatus === 'QUALITY_CHECK') {
-            // Valid transition
-          } else if (order.status === 'QUALITY_CHECK' && targetStatus === 'READY_FOR_DELIVERY') {
-            const inspections = db
-              .prepare('SELECT * FROM quality_inspections WHERE order_id = ?')
-              .all(orderId);
-            const history = db
-              .prepare('SELECT * FROM order_status_history WHERE order_id = ?')
-              .all(orderId);
-            const qcCheck = canMoveToReadyForDelivery(order, inspections, history);
-            if (!qcCheck.allowed) {
-              throw new HttpError(409, qcCheck.code, qcCheck.message);
-            }
-          } else if (order.status === 'READY_FOR_DELIVERY' && targetStatus === 'DISPATCHED') {
-            const dispatchCheck = canDispatchOrder(order, financials);
-            if (!dispatchCheck.allowed) {
-              throw new HttpError(409, dispatchCheck.code, dispatchCheck.message);
-            }
-          } else if (order.status === 'DISPATCHED' && targetStatus === 'DELIVERED') {
-            // Valid transition
-          } else {
-            throw new HttpError(
-              400,
-              'INVALID_TRANSITION',
-              `Invalid workflow transition: ${order.status} -> ${targetStatus}.`
+          const [[histRow]] = await conn.execute(
+            'SELECT MAX(history_id) AS hid FROM OrderStatusHistory WHERE order_id = ?',
+            [orderId]
+          );
+          if (histRow?.hid) {
+            await conn.execute(
+              `INSERT INTO OrderStatusHistoryMeta (history_id, changed_by_role, note)
+               VALUES (?, ?, ?)`,
+              [histRow.hid, staffSession.role, note || `Order moved to ${targetStatus}.`]
             );
           }
-
-          db.prepare('UPDATE orders SET status = ? WHERE order_id = ?').run(targetStatus, orderId);
-          db.prepare(`
-            INSERT INTO order_status_history (order_id, status, changed_at, changed_by_role, note)
-            VALUES (?, ?, ?, ?, ?)
-          `).run(
-            orderId,
-            targetStatus,
-            new Date().toISOString(),
-            staffSession.role,
-            note || `Order moved to ${targetStatus}.`
-          );
         });
 
         sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      // Production / Accountant / Admin: Issue Gap-Free Invoice via sp_issue_invoice
+      const invoiceMatch = pathname.match(/^\/api\/orders\/(\d+)\/invoice$/);
+      if (method === 'POST' && invoiceMatch) {
+        requireStaffRoles(session, ['ADMIN', 'ACCOUNTANT', 'PRODUCTION_MANAGER']);
+        const orderId = parseIntParam(invoiceMatch[1], 'order ID');
+        const [resultSets] = await pool.query('CALL sp_issue_invoice(?)', [orderId]);
+        const row = Array.isArray(resultSets?.[0]) ? resultSets[0][0] : null;
+        sendJson(res, 201, {
+          ok: true,
+          doc_year: row?.doc_year,
+          doc_number: row?.doc_number,
+        });
         return;
       }
 
@@ -1319,8 +1708,12 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           throw new HttpError(400, 'INVALID_INPUT', 'Inspection notes are required.');
         }
 
-        const inspectionId = runTransaction(db, () => {
-          const order = db.prepare('SELECT * FROM orders WHERE order_id = ?').get(orderId);
+        const inspectionId = await runTransaction(pool, async (conn) => {
+          const [orderRows] = await conn.execute(
+            'SELECT * FROM Orders WHERE order_id = ? FOR UPDATE',
+            [orderId]
+          );
+          const order = orderRows[0];
           if (!order) throw new HttpError(404, 'NOT_FOUND', 'Order not found.');
           if (order.status !== 'QUALITY_CHECK') {
             throw new HttpError(
@@ -1330,25 +1723,34 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
             );
           }
 
-          const nowIso = new Date().toISOString();
-          const info = db
-            .prepare(`
-              INSERT INTO quality_inspections (order_id, inspected_at, result, notes)
-              VALUES (?, ?, ?, ?)
-            `)
-            .run(orderId, nowIso, result, notes);
+          const [ins] = await conn.execute(
+            'INSERT INTO QualityInspections (order_id, result) VALUES (?, ?)',
+            [orderId, result]
+          );
+          const inspId = Number(ins.insertId);
+          await conn.execute(
+            'INSERT INTO QualityInspectionNotes (inspection_id, notes) VALUES (?, ?)',
+            [inspId, notes]
+          );
 
           if (result === 'FAIL') {
-            db.prepare("UPDATE orders SET status = 'IN_PRODUCTION' WHERE order_id = ?").run(
-              orderId
+            await conn.execute("UPDATE Orders SET status = 'IN_PRODUCTION' WHERE order_id = ?", [
+              orderId,
+            ]);
+            const [[histRow]] = await conn.execute(
+              'SELECT MAX(history_id) AS hid FROM OrderStatusHistory WHERE order_id = ?',
+              [orderId]
             );
-            db.prepare(`
-              INSERT INTO order_status_history (order_id, status, changed_at, changed_by_role, note)
-              VALUES (?, 'IN_PRODUCTION', ?, 'QUALITY_INSPECTOR', ?)
-            `).run(orderId, nowIso, `QC FAIL — returned to production for rework: ${notes}`);
+            if (histRow?.hid) {
+              await conn.execute(
+                `INSERT INTO OrderStatusHistoryMeta (history_id, changed_by_role, note)
+                 VALUES (?, 'QUALITY_INSPECTOR', ?)`,
+                [histRow.hid, `QC FAIL — returned to production for rework: ${notes}`]
+              );
+            }
           }
 
-          return Number(info.lastInsertRowid);
+          return inspId;
         });
 
         sendJson(res, 201, { ok: true, id: inspectionId });
@@ -1360,12 +1762,19 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         requireStaffRoles(session, ['ADMIN', 'WAREHOUSE_OFFICER']);
         const body = await readJsonBody(req);
         const name = String(body.name ?? '').trim();
-        const unit = String(body.unit ?? '').trim();
+        const unit = String(body.unit ?? '').trim().toUpperCase();
         const qtyOnHand = Number(body.qtyOnHand);
         const lowStockThreshold = Number(body.lowStockThreshold);
 
         if (!name || !unit) {
           throw new HttpError(400, 'INVALID_INPUT', 'Material name and unit are required.');
+        }
+        if (!MATERIAL_UNITS.includes(unit)) {
+          throw new HttpError(
+            400,
+            'INVALID_INPUT',
+            `Unit must be one of: ${MATERIAL_UNITS.join(', ')}.`
+          );
         }
         const stockErr = validateMaterialStockInput(qtyOnHand);
         if (stockErr) throw new HttpError(400, stockErr.code, stockErr.message);
@@ -1373,13 +1782,31 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           throw new HttpError(400, 'INVALID_INPUT', 'Alert threshold must be 0 or greater.');
         }
 
-        const info = db
-          .prepare(`
-            INSERT INTO materials (name, unit, qty_on_hand, restock_qty, restock_date, low_stock_threshold)
-            VALUES (?, ?, ?, NULL, NULL, ?)
-          `)
-          .run(name, unit, roundCurrency(qtyOnHand), roundCurrency(lowStockThreshold));
-        sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
+        const materialId = await runTransaction(pool, async (conn) => {
+          const [ins] = await conn.execute(
+            'INSERT INTO Materials (name, unit, restock_qty, restock_date) VALUES (?, ?, NULL, NULL)',
+            [name, unit]
+          );
+          const mId = Number(ins.insertId);
+          await conn.execute(
+            'INSERT INTO MaterialSettings (material_id, low_stock_threshold) VALUES (?, ?)',
+            [mId, roundCurrency(lowStockThreshold)]
+          );
+          if (qtyOnHand > 0) {
+            const [sIns] = await conn.execute(
+              `INSERT INTO Shipments (material_id, qty_received, qty_remaining, unit_cost, received_at)
+               VALUES (?, ?, ?, 10.00, NOW())`,
+              [mId, qtyOnHand, qtyOnHand]
+            );
+            await conn.execute(
+              'INSERT INTO ShipmentMeta (shipment_id, supplier_name) VALUES (?, ?)',
+              [Number(sIns.insertId), 'Initial Warehouse Stock']
+            );
+          }
+          return mId;
+        });
+
+        sendJson(res, 201, { ok: true, id: materialId });
         return;
       }
 
@@ -1391,35 +1818,30 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const supplierName =
           String(body.supplierName ?? 'Anatolian Timber & Hardware').trim() ||
           'Anatolian Timber & Hardware';
-        const unitCost = Number(body.unitCost ?? 0);
+        const unitCost = Number(body.unitCost);
         const qtyReceived = Number(body.qtyReceived);
 
         const err = validateShipmentInput({ materialId, unitCost, qtyReceived });
         if (err) throw new HttpError(400, err.code, err.message);
 
-        const shipmentId = runTransaction(db, () => {
-          const mat = db.prepare('SELECT * FROM materials WHERE material_id = ?').get(materialId);
-          if (!mat) throw new HttpError(404, 'NOT_FOUND', 'Material not found.');
-
-          const info = db
-            .prepare(`
-              INSERT INTO shipments (material_id, supplier_name, unit_cost, qty_received, qty_remaining, received_at)
-              VALUES (?, ?, ?, ?, ?, ?)
-            `)
-            .run(
-              materialId,
-              supplierName,
-              roundCurrency(unitCost),
-              roundCurrency(qtyReceived),
-              roundCurrency(qtyReceived),
-              new Date().toISOString()
-            );
-
-          db.prepare('UPDATE materials SET qty_on_hand = ? WHERE material_id = ?').run(
-            roundCurrency(mat.qty_on_hand + qtyReceived),
-            materialId
+        const shipmentId = await runTransaction(pool, async (conn) => {
+          const [matRows] = await conn.execute(
+            'SELECT material_id FROM Materials WHERE material_id = ?',
+            [materialId]
           );
-          return Number(info.lastInsertRowid);
+          if (matRows.length === 0) throw new HttpError(404, 'NOT_FOUND', 'Material not found.');
+
+          const [ins] = await conn.execute(
+            `INSERT INTO Shipments (material_id, qty_received, qty_remaining, unit_cost, received_at)
+             VALUES (?, ?, ?, ?, NOW())`,
+            [materialId, qtyReceived, qtyReceived, roundCurrency(unitCost)]
+          );
+          const sId = Number(ins.insertId);
+          await conn.execute(
+            'INSERT INTO ShipmentMeta (shipment_id, supplier_name) VALUES (?, ?)',
+            [sId, supplierName]
+          );
+          return sId;
         });
 
         sendJson(res, 201, { ok: true, id: shipmentId });
@@ -1433,12 +1855,24 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const materialId = parseIntParam(matPatchMatch[1], 'material ID');
         const body = await readJsonBody(req);
 
-        runTransaction(db, () => {
-          const mat = db.prepare('SELECT * FROM materials WHERE material_id = ?').get(materialId);
+        await runTransaction(pool, async (conn) => {
+          const [matRows] = await conn.execute(
+            'SELECT * FROM Materials WHERE material_id = ? FOR UPDATE',
+            [materialId]
+          );
+          const mat = matRows[0];
           if (!mat) throw new HttpError(404, 'NOT_FOUND', 'Material not found.');
 
           const nextUnit =
-            body.unit !== undefined ? String(body.unit).trim() || mat.unit : mat.unit;
+            body.unit !== undefined ? String(body.unit).trim().toUpperCase() || mat.unit : mat.unit;
+          if (!MATERIAL_UNITS.includes(nextUnit)) {
+            throw new HttpError(
+              400,
+              'INVALID_INPUT',
+              `Unit must be one of: ${MATERIAL_UNITS.join(', ')}.`
+            );
+          }
+
           const nextRestockQty =
             body.restockQty !== undefined
               ? body.restockQty === null
@@ -1452,34 +1886,84 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
                 : String(body.restockDate).trim()
               : mat.restock_date;
 
-          if (nextRestockQty !== null && nextRestockDate !== null) {
+          if (nextRestockQty !== null || nextRestockDate !== null) {
             const err = validateRestockInput(nextRestockQty, nextRestockDate);
             if (err) throw new HttpError(400, err.code, err.message);
           }
 
-          db.prepare(
-            'UPDATE materials SET unit = ?, restock_qty = ?, restock_date = ? WHERE material_id = ?'
-          ).run(nextUnit, nextRestockQty, nextRestockDate, materialId);
+          await conn.execute(
+            'UPDATE Materials SET unit = ?, restock_qty = ?, restock_date = ? WHERE material_id = ?',
+            [
+              nextUnit,
+              nextRestockQty,
+              nextRestockDate ? String(nextRestockDate).slice(0, 10) : null,
+              materialId,
+            ]
+          );
         });
 
         sendJson(res, 200, { ok: true });
         return;
       }
 
-      // Warehouse / Admin: Update Stock
+      // Warehouse / Admin: Adjust Stock via Shipments (since stock comes from Shipments in Lab 3)
       const matStockMatch = pathname.match(/^\/api\/materials\/(\d+)\/stock$/);
       if (method === 'PATCH' && matStockMatch) {
         requireStaffRoles(session, ['ADMIN', 'WAREHOUSE_OFFICER']);
         const materialId = parseIntParam(matStockMatch[1], 'material ID');
         const body = await readJsonBody(req);
-        const qtyOnHand = Number(body.qtyOnHand);
-        const err = validateMaterialStockInput(qtyOnHand);
+        const targetQty = Number(body.qtyOnHand);
+        const err = validateMaterialStockInput(targetQty);
         if (err) throw new HttpError(400, err.code, err.message);
 
-        const info = db
-          .prepare('UPDATE materials SET qty_on_hand = ? WHERE material_id = ?')
-          .run(roundCurrency(qtyOnHand), materialId);
-        if (info.changes === 0) throw new HttpError(404, 'NOT_FOUND', 'Material not found.');
+        await runTransaction(pool, async (conn) => {
+          const [stockRows] = await conn.execute(
+            'SELECT * FROM v_material_stock WHERE material_id = ?',
+            [materialId]
+          );
+          if (stockRows.length === 0) throw new HttpError(404, 'NOT_FOUND', 'Material not found.');
+          const currentStock = Number(stockRows[0].stock_qty ?? 0);
+          const diff = Math.round((targetQty - currentStock) * 1000) / 1000;
+
+          if (diff > 0) {
+            const [lastShip] = await conn.execute(
+              'SELECT unit_cost FROM Shipments WHERE material_id = ? ORDER BY shipment_id DESC LIMIT 1',
+              [materialId]
+            );
+            const unitCost = lastShip[0]?.unit_cost ? Number(lastShip[0].unit_cost) : 10.0;
+            const [ins] = await conn.execute(
+              `INSERT INTO Shipments (material_id, qty_received, qty_remaining, unit_cost, received_at)
+               VALUES (?, ?, ?, ?, NOW())`,
+              [materialId, diff, diff, unitCost]
+            );
+            await conn.execute(
+              'INSERT INTO ShipmentMeta (shipment_id, supplier_name) VALUES (?, ?)',
+              [Number(ins.insertId), 'Manual Stock Adjustment (+)']
+            );
+          } else if (diff < 0) {
+            let toDeduct = Math.abs(diff);
+            const [batches] = await conn.execute(
+              `SELECT shipment_id, qty_remaining
+               FROM Shipments
+               WHERE material_id = ? AND qty_remaining > 0
+               ORDER BY received_at ASC, shipment_id ASC
+               FOR UPDATE`,
+              [materialId]
+            );
+            for (const batch of batches) {
+              if (toDeduct <= 0) break;
+              const available = Number(batch.qty_remaining);
+              const take = Math.min(toDeduct, available);
+              const nextRem = Math.max(0, Math.round((available - take) * 1000) / 1000);
+              await conn.execute('UPDATE Shipments SET qty_remaining = ? WHERE shipment_id = ?', [
+                nextRem,
+                batch.shipment_id,
+              ]);
+              toDeduct = Math.round((toDeduct - take) * 1000) / 1000;
+            }
+          }
+        });
+
         sendJson(res, 200, { ok: true });
         return;
       }
@@ -1495,37 +1979,55 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const err = validateRestockInput(restockQty, restockDate);
         if (err) throw new HttpError(400, err.code, err.message);
 
-        const info = db
-          .prepare('UPDATE materials SET restock_qty = ?, restock_date = ? WHERE material_id = ?')
-          .run(roundCurrency(restockQty), restockDate.slice(0, 10), materialId);
-        if (info.changes === 0) throw new HttpError(404, 'NOT_FOUND', 'Material not found.');
+        const [resUpd] = await pool.execute(
+          'UPDATE Materials SET restock_qty = ?, restock_date = ? WHERE material_id = ?',
+          [restockQty, restockDate.slice(0, 10), materialId]
+        );
+        if (resUpd.affectedRows === 0) throw new HttpError(404, 'NOT_FOUND', 'Material not found.');
         sendJson(res, 200, { ok: true });
         return;
       }
 
-      // Warehouse / Admin: Receive Restock
+      // Warehouse / Admin: Receive Restock (creates a Shipments batch and clears restock fields)
       const matReceiveMatch = pathname.match(/^\/api\/materials\/(\d+)\/receive-restock$/);
       if (method === 'POST' && matReceiveMatch) {
         requireStaffRoles(session, ['ADMIN', 'WAREHOUSE_OFFICER']);
         const materialId = parseIntParam(matReceiveMatch[1], 'material ID');
 
-        runTransaction(db, () => {
-          const mat = db
-            .prepare('SELECT * FROM materials WHERE material_id = ?')
-            .get(materialId);
+        await runTransaction(pool, async (conn) => {
+          const [matRows] = await conn.execute(
+            'SELECT * FROM Materials WHERE material_id = ? FOR UPDATE',
+            [materialId]
+          );
+          const mat = matRows[0];
           if (!mat) throw new HttpError(404, 'NOT_FOUND', 'Material not found.');
-          if (!mat.restock_qty || mat.restock_qty <= 0) {
+          if (!mat.restock_qty || Number(mat.restock_qty) <= 0) {
             throw new HttpError(
               409,
               'NO_RESTOCK_SCHEDULED',
               'No scheduled replenishment delivery to receive.'
             );
           }
-          db.prepare(`
-            UPDATE materials
-            SET qty_on_hand = ?, restock_qty = NULL, restock_date = NULL
-            WHERE material_id = ?
-          `).run(roundCurrency(mat.qty_on_hand + mat.restock_qty), materialId);
+
+          const [lastShip] = await conn.execute(
+            'SELECT unit_cost FROM Shipments WHERE material_id = ? ORDER BY shipment_id DESC LIMIT 1',
+            [materialId]
+          );
+          const unitCost = lastShip[0]?.unit_cost ? Number(lastShip[0].unit_cost) : 15.0;
+
+          const [sIns] = await conn.execute(
+            `INSERT INTO Shipments (material_id, qty_received, qty_remaining, unit_cost, received_at)
+             VALUES (?, ?, ?, ?, NOW())`,
+            [materialId, mat.restock_qty, mat.restock_qty, unitCost]
+          );
+          await conn.execute(
+            'INSERT INTO ShipmentMeta (shipment_id, supplier_name) VALUES (?, ?)',
+            [Number(sIns.insertId), 'Scheduled Replenishment Delivery']
+          );
+          await conn.execute(
+            'UPDATE Materials SET restock_qty = NULL, restock_date = NULL WHERE material_id = ?',
+            [materialId]
+          );
         });
         sendJson(res, 200, { ok: true });
         return;
@@ -1552,21 +2054,22 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         });
         if (err) throw new HttpError(400, err.code, err.message);
 
-        const info = db
-          .prepare(`
-            INSERT INTO products (name, base_price, category, description, svg_type, default_delivery_fee, badge, is_new)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 1)
-          `)
-          .run(
-            name,
-            roundCurrency(basePrice),
-            category,
-            description,
-            svgType,
-            roundCurrency(defaultDeliveryFee),
-            badge
+        const productId = await runTransaction(pool, async (conn) => {
+          const [ins] = await conn.execute(
+            'INSERT INTO Products (name, base_price) VALUES (?, ?)',
+            [name, roundCurrency(basePrice)]
           );
-        sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
+          const pId = Number(ins.insertId);
+          await conn.execute(
+            `INSERT INTO ProductCatalogMeta
+               (product_id, category, description, svg_type, default_delivery_fee, badge, is_new)
+             VALUES (?, ?, ?, ?, ?, ?, 1)`,
+            [pId, category, description, svgType, roundCurrency(defaultDeliveryFee), badge]
+          );
+          return pId;
+        });
+
+        sendJson(res, 201, { ok: true, id: productId });
         return;
       }
 
@@ -1577,13 +2080,23 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const productId = parseIntParam(prodPatchMatch[1], 'product ID');
         const body = await readJsonBody(req);
 
-        const existing = db.prepare('SELECT * FROM products WHERE product_id = ?').get(productId);
+        const [rows] = await pool.execute(
+          `SELECT p.*, pm.description
+           FROM Products p
+           LEFT JOIN ProductCatalogMeta pm ON pm.product_id = p.product_id
+           WHERE p.product_id = ?`,
+          [productId]
+        );
+        const existing = rows[0];
         if (!existing) throw new HttpError(404, 'NOT_FOUND', 'Product not found.');
 
         const name = String(body.name ?? '').trim();
         const basePrice = Number(body.basePrice);
         const category = String(body.category ?? '').trim();
-        const description = String(body.description ?? '').trim() || existing.description;
+        const description =
+          String(body.description ?? '').trim() ||
+          existing.description ||
+          `${name} — Made-to-order solid wood furniture.`;
         const defaultDeliveryFee = Number(body.defaultDeliveryFee);
 
         const err = validateProductInput({
@@ -1594,18 +2107,24 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         });
         if (err) throw new HttpError(400, err.code, err.message);
 
-        db.prepare(`
-          UPDATE products
-          SET name = ?, base_price = ?, category = ?, description = ?, default_delivery_fee = ?
-          WHERE product_id = ?
-        `).run(
-          name,
-          roundCurrency(basePrice),
-          category,
-          description,
-          roundCurrency(defaultDeliveryFee),
-          productId
-        );
+        await runTransaction(pool, async (conn) => {
+          await conn.execute('UPDATE Products SET name = ?, base_price = ? WHERE product_id = ?', [
+            name,
+            roundCurrency(basePrice),
+            productId,
+          ]);
+          await conn.execute(
+            `INSERT INTO ProductCatalogMeta
+               (product_id, category, description, svg_type, default_delivery_fee, badge, is_new)
+             VALUES (?, ?, ?, 'bespoke-console', ?, 'Custom Made', 0)
+             ON DUPLICATE KEY UPDATE
+               category = VALUES(category),
+               description = VALUES(description),
+               default_delivery_fee = VALUES(default_delivery_fee)`,
+            [productId, category, description, roundCurrency(defaultDeliveryFee)]
+          );
+        });
+
         sendJson(res, 200, { ok: true });
         return;
       }
@@ -1619,8 +2138,11 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const optionValue = String(body.optionValue ?? '').trim();
         const extraCost = Number(body.extraCost);
 
-        const product = db.prepare('SELECT product_id FROM products WHERE product_id = ?').get(productId);
-        if (!product) throw new HttpError(404, 'NOT_FOUND', 'Product not found.');
+        const [prodRows] = await pool.execute(
+          'SELECT product_id FROM Products WHERE product_id = ?',
+          [productId]
+        );
+        if (prodRows.length === 0) throw new HttpError(404, 'NOT_FOUND', 'Product not found.');
 
         const err = validateCustomizationOptionInput({
           option_group: optionGroup,
@@ -1629,15 +2151,12 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         });
         if (err) throw new HttpError(400, err.code, err.message);
 
-        const swatchBg =
-          optionGroup === 'MATERIAL' || optionGroup === 'COLOR' ? '#C49A6C' : null;
-        const info = db
-          .prepare(`
-            INSERT INTO customization_options (product_id, option_group, option_value, extra_cost, swatch_bg, wood_palette_json, svg_feature)
-            VALUES (?, ?, ?, ?, ?, NULL, NULL)
-          `)
-          .run(productId, optionGroup, optionValue, roundCurrency(extraCost), swatchBg);
-        sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
+        const [ins] = await pool.execute(
+          `INSERT INTO CustomizationOptions (product_id, option_group, option_value, extra_cost)
+           VALUES (?, ?, ?, ?)`,
+          [productId, optionGroup, optionValue, roundCurrency(extraCost)]
+        );
+        sendJson(res, 201, { ok: true, id: Number(ins.insertId) });
         return;
       }
 
@@ -1647,10 +2166,11 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         requireStaffRoles(session, ['ADMIN', 'WAREHOUSE_OFFICER']);
         const optionId = parseIntParam(optDeleteMatch[1], 'option ID');
 
-        const inUse = db
-          .prepare('SELECT COUNT(*) AS count FROM quotation_options WHERE option_id = ?')
-          .get(optionId).count;
-        if (inUse > 0) {
+        const [[inUseRow]] = await pool.execute(
+          'SELECT COUNT(*) AS count FROM QuotationOptions WHERE option_id = ?',
+          [optionId]
+        );
+        if (Number(inUseRow.count) > 0) {
           throw new HttpError(
             409,
             'OPTION_IN_USE',
@@ -1658,10 +2178,11 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
           );
         }
 
-        const info = db
-          .prepare('DELETE FROM customization_options WHERE option_id = ?')
-          .run(optionId);
-        if (info.changes === 0) throw new HttpError(404, 'NOT_FOUND', 'Option not found.');
+        const [delRes] = await pool.execute(
+          'DELETE FROM CustomizationOptions WHERE option_id = ?',
+          [optionId]
+        );
+        if (delRes.affectedRows === 0) throw new HttpError(404, 'NOT_FOUND', 'Option not found.');
         sendJson(res, 200, { ok: true });
         return;
       }
@@ -1672,9 +2193,11 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         requireStaffRoles(session, ['ADMIN', 'WAREHOUSE_OFFICER']);
         const optionId = parseIntParam(optPatchMatch[1], 'option ID');
         const body = await readJsonBody(req);
-        const existing = db
-          .prepare('SELECT * FROM customization_options WHERE option_id = ?')
-          .get(optionId);
+        const [rows] = await pool.execute(
+          'SELECT * FROM CustomizationOptions WHERE option_id = ?',
+          [optionId]
+        );
+        const existing = rows[0];
         if (!existing) throw new HttpError(404, 'NOT_FOUND', 'Option not found.');
 
         const nextValue =
@@ -1682,14 +2205,15 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
             ? String(body.optionValue).trim() || existing.option_value
             : existing.option_value;
         const nextCost =
-          body.extraCost !== undefined ? Number(body.extraCost) : existing.extra_cost;
+          body.extraCost !== undefined ? Number(body.extraCost) : Number(existing.extra_cost);
         if (!Number.isFinite(nextCost) || nextCost < 0) {
           throw new HttpError(400, 'INVALID_INPUT', 'Extra cost must be 0 or greater.');
         }
 
-        db.prepare(
-          'UPDATE customization_options SET option_value = ?, extra_cost = ? WHERE option_id = ?'
-        ).run(nextValue, roundCurrency(nextCost), optionId);
+        await pool.execute(
+          'UPDATE CustomizationOptions SET option_value = ?, extra_cost = ? WHERE option_id = ?',
+          [nextValue, roundCurrency(nextCost), optionId]
+        );
         sendJson(res, 200, { ok: true });
         return;
       }
@@ -1699,18 +2223,21 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
       if (method === 'DELETE' && prodDeleteMatch) {
         requireStaffRoles(session, ['ADMIN', 'WAREHOUSE_OFFICER']);
         const productId = parseIntParam(prodDeleteMatch[1], 'product ID');
-        const inUse = db
-          .prepare('SELECT COUNT(*) AS count FROM quotations WHERE product_id = ?')
-          .get(productId).count;
-        if (inUse > 0) {
+        const [[inUseRow]] = await pool.execute(
+          'SELECT COUNT(*) AS count FROM Quotations WHERE product_id = ?',
+          [productId]
+        );
+        if (Number(inUseRow.count) > 0) {
           throw new HttpError(
             409,
             'PRODUCT_IN_USE',
             'This product has existing quotations and cannot be deleted (ON DELETE RESTRICT).'
           );
         }
-        const info = db.prepare('DELETE FROM products WHERE product_id = ?').run(productId);
-        if (info.changes === 0) throw new HttpError(404, 'NOT_FOUND', 'Product not found.');
+        const [delRes] = await pool.execute('DELETE FROM Products WHERE product_id = ?', [
+          productId,
+        ]);
+        if (delRes.affectedRows === 0) throw new HttpError(404, 'NOT_FOUND', 'Product not found.');
         sendJson(res, 200, { ok: true });
         return;
       }
@@ -1720,21 +2247,25 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
       if (method === 'DELETE' && matDeleteMatch) {
         requireStaffRoles(session, ['ADMIN', 'WAREHOUSE_OFFICER']);
         const materialId = parseIntParam(matDeleteMatch[1], 'material ID');
-        const bomCount = db
-          .prepare('SELECT COUNT(*) AS count FROM product_materials WHERE material_id = ?')
-          .get(materialId).count;
-        const shipCount = db
-          .prepare('SELECT COUNT(*) AS count FROM shipments WHERE material_id = ?')
-          .get(materialId).count;
-        if (bomCount > 0 || shipCount > 0) {
+        const [[bomRow]] = await pool.execute(
+          'SELECT COUNT(*) AS count FROM ProductMaterials WHERE material_id = ?',
+          [materialId]
+        );
+        const [[shipRow]] = await pool.execute(
+          'SELECT COUNT(*) AS count FROM Shipments WHERE material_id = ?',
+          [materialId]
+        );
+        if (Number(bomRow.count) > 0 || Number(shipRow.count) > 0) {
           throw new HttpError(
             409,
             'MATERIAL_IN_USE',
             'This material is referenced by BOM or Shipments and cannot be deleted (ON DELETE RESTRICT).'
           );
         }
-        const info = db.prepare('DELETE FROM materials WHERE material_id = ?').run(materialId);
-        if (info.changes === 0) throw new HttpError(404, 'NOT_FOUND', 'Material not found.');
+        const [delRes] = await pool.execute('DELETE FROM Materials WHERE material_id = ?', [
+          materialId,
+        ]);
+        if (delRes.affectedRows === 0) throw new HttpError(404, 'NOT_FOUND', 'Material not found.');
         sendJson(res, 200, { ok: true });
         return;
       }
@@ -1751,17 +2282,23 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const err = validateBomInput(qtyRequired);
         if (err) throw new HttpError(400, err.code, err.message);
 
-        const prod = db.prepare('SELECT product_id FROM products WHERE product_id = ?').get(productId);
-        if (!prod) throw new HttpError(404, 'NOT_FOUND', 'Product not found.');
-        const mat = db.prepare('SELECT material_id FROM materials WHERE material_id = ?').get(materialId);
-        if (!mat) throw new HttpError(404, 'NOT_FOUND', 'Material not found.');
+        const [prodRows] = await pool.execute(
+          'SELECT product_id FROM Products WHERE product_id = ?',
+          [productId]
+        );
+        if (prodRows.length === 0) throw new HttpError(404, 'NOT_FOUND', 'Product not found.');
+        const [matRows] = await pool.execute(
+          'SELECT material_id FROM Materials WHERE material_id = ?',
+          [materialId]
+        );
+        if (matRows.length === 0) throw new HttpError(404, 'NOT_FOUND', 'Material not found.');
 
-        db.prepare(`
-          INSERT INTO product_materials (product_id, material_id, qty_required)
-          VALUES (?, ?, ?)
-          ON CONFLICT(product_id, material_id)
-          DO UPDATE SET qty_required = excluded.qty_required
-        `).run(productId, materialId, roundCurrency(qtyRequired));
+        await pool.execute(
+          `INSERT INTO ProductMaterials (product_id, material_id, qty_required)
+           VALUES (?, ?, ?)
+           ON DUPLICATE KEY UPDATE qty_required = VALUES(qty_required)`,
+          [productId, materialId, qtyRequired]
+        );
 
         sendJson(res, 200, { ok: true });
         return;
@@ -1774,9 +2311,9 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
         const productId = parseIntParam(bomDeleteMatch[1], 'product ID');
         const materialId = parseIntParam(bomDeleteMatch[2], 'material ID');
 
-        db.prepare('DELETE FROM product_materials WHERE product_id = ? AND material_id = ?').run(
-          productId,
-          materialId
+        await pool.execute(
+          'DELETE FROM ProductMaterials WHERE product_id = ? AND material_id = ?',
+          [productId, materialId]
         );
         sendJson(res, 200, { ok: true });
         return;
@@ -1784,8 +2321,9 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
 
       sendJson(res, 404, { ok: false, code: 'NOT_FOUND', message: 'API route not found.' });
     } catch (err) {
-      if (err instanceof HttpError) {
-        sendJson(res, err.status, { ok: false, code: err.code, message: err.message });
+      const mapped = mapMysqlError(err);
+      if (mapped) {
+        sendJson(res, mapped.status, { ok: false, code: mapped.code, message: mapped.message });
         return;
       }
       console.error('[server error]', err);
@@ -1799,12 +2337,12 @@ export function createAppServer({ dbPath = DEFAULT_DB_PATH, distDir = DEFAULT_DI
 
   return {
     server,
-    db,
+    pool,
     close: () =>
       new Promise((resolve) => {
-        server.close(() => {
+        server.close(async () => {
           try {
-            db.close();
+            await pool.end();
           } catch {
             // ignore
           }
@@ -1824,12 +2362,14 @@ if (isCliEntry) {
   const rawPort =
     portFlagIdx !== -1 && process.argv[portFlagIdx + 1]
       ? process.argv[portFlagIdx + 1]
-      : process.env.PORT || '5173';
-  const port = Number(rawPort) || 5173;
+      : process.env.PORT || '3001';
+  const port = Number(rawPort) || 3001;
 
   const host = process.env.HOST || '0.0.0.0';
-  const { server } = createAppServer();
+  const { server } = await createAppServer();
   server.listen(port, host, () => {
-    console.log(`Geppetto server running at http://${host === '0.0.0.0' ? 'localhost' : host}:${port}/`);
+    console.log(
+      `Geppetto MySQL server running at http://${host === '0.0.0.0' ? 'localhost' : host}:${port}/`
+    );
   });
 }

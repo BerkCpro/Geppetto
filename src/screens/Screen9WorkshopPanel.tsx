@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { Boxes, DollarSign, Hammer, Lock, ShieldCheck } from 'lucide-react';
+import { BarChart3, Boxes, DollarSign, Hammer, Lock, ShieldCheck } from 'lucide-react';
+import { AnalyticsPanel } from '../components/workshop/AnalyticsPanel';
 import { useI18n } from '../i18n/I18nContext';
 import { useGeppetto } from '../store/GeppettoContext';
 import { Screen5AccountantDashboard } from './Screen5AccountantDashboard';
 import { Screen6ProductionQualityDashboard } from './Screen6ProductionQualityDashboard';
 import { Screen7WarehouseCatalogAdmin } from './Screen7WarehouseCatalogAdmin';
 
-type WorkshopTab = 'PRODUCTION_QC' | 'ACCOUNTANT' | 'WAREHOUSE';
+type WorkshopTab = 'PRODUCTION_QC' | 'ACCOUNTANT' | 'WAREHOUSE' | 'ANALYTICS';
 
 export const Screen9WorkshopPanel: React.FC = () => {
   const { lang, translateRole } = useI18n();
@@ -54,6 +55,12 @@ export const Screen9WorkshopPanel: React.FC = () => {
       label: isTr ? 'Depo & Malzeme Stokları' : 'Warehouse & Materials',
       unlocked: canWarehouse,
       icon: Boxes,
+    },
+    {
+      key: 'ANALYTICS',
+      label: isTr ? 'SQL Raporlar' : 'SQL Analytics',
+      unlocked: true,
+      icon: BarChart3,
     },
   ];
 
@@ -108,6 +115,7 @@ export const Screen9WorkshopPanel: React.FC = () => {
         {activeTab === 'PRODUCTION_QC' && <Screen6ProductionQualityDashboard />}
         {activeTab === 'ACCOUNTANT' && <Screen5AccountantDashboard />}
         {activeTab === 'WAREHOUSE' && <Screen7WarehouseCatalogAdmin />}
+        {activeTab === 'ANALYTICS' && <AnalyticsPanel />}
       </div>
     </div>
   );

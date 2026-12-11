@@ -61,8 +61,10 @@ export type AppScreen =
 
 export type FurnitureSvgType =
   | 'dining-table'
+  | 'coffee-table'
   | 'bookshelf'
   | 'wardrobe'
+  | 'bed-frame'
   | 'tv-unit'
   | 'study-desk'
   | 'modular-sofa'
@@ -128,6 +130,7 @@ export interface Quotation {
   customer_id: number;
   product_id: number;
   revision_of: number | null;
+  base_price_at_quote?: number;
   delivery_fee: number;
   material_cost_snapshot?: number | null;
   status: QuotationStatus;
@@ -139,6 +142,7 @@ export interface Quotation {
 export interface QuotationOption {
   quotation_id: number;
   option_id: number;
+  extra_cost_at_quote?: number;
 }
 
 export interface Order {
@@ -153,6 +157,8 @@ export interface Order {
 export interface OrderStatusHistoryEntry {
   history_id: number;
   order_id: number;
+  from_status?: OrderStatus | null;
+  to_status?: OrderStatus;
   status: OrderStatus;
   changed_at: string;
   changed_by_role: SystemRole;
@@ -202,6 +208,22 @@ export interface ProductMaterial {
   qty_required: number;
 }
 
+export interface RefundPolicy {
+  policy_id: number;
+  from_status: OrderStatus;
+  refund_percent: number;
+  effective_from: string;
+}
+
+export interface IssuedDocument {
+  document_id: number;
+  doc_type: 'INVOICE';
+  doc_year: number;
+  doc_number: number;
+  order_id: number;
+  issued_at: string;
+}
+
 export interface GeppettoDatabase {
   customers: Customer[];
   staffUsers?: StaffUser[];
@@ -216,6 +238,8 @@ export interface GeppettoDatabase {
   materials: Material[];
   shipments?: Shipment[];
   productMaterials: ProductMaterial[];
+  refundPolicies?: RefundPolicy[];
+  issuedDocuments?: IssuedDocument[];
 }
 
 export interface ActionResult {

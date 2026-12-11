@@ -16,17 +16,26 @@ function resolvePalette(options: readonly CustomizationOption[]): WoodPalette {
 
   // Heuristic fallback for custom user-added options
   const joined = options.map((o) => o.option_value.toLowerCase()).join(' ');
-  if (joined.includes('walnut') || joined.includes('espresso')) {
+  if (joined.includes('walnut') || joined.includes('espresso') || joined.includes('dark brown')) {
     return { main: '#6E4A30', light: '#8A6042', dark: '#4D321F', grain: '#3E2616' };
   }
-  if (joined.includes('birch') || joined.includes('pale') || joined.includes('sand')) {
+  if (joined.includes('beech') || joined.includes('birch') || joined.includes('pale') || joined.includes('sand')) {
     return { main: '#E3CFAF', light: '#F0E2CA', dark: '#C4AD89', grain: '#B59B74' };
+  }
+  if (joined.includes('pine')) {
+    return { main: '#DFBA88', light: '#EDD1A8', dark: '#B8915E', grain: '#A47D4A' };
+  }
+  if (joined.includes('mdf') || joined.includes('plywood')) {
+    return { main: '#D8BD97', light: '#E8D3B3', dark: '#B29671', grain: '#9C805C' };
   }
   if (joined.includes('charcoal') || joined.includes('black') || joined.includes('ebonized')) {
     return { main: '#2E2F31', light: '#45474A', dark: '#1C1D1E', grain: '#141516' };
   }
-  if (joined.includes('anthracite')) {
-    return { main: '#4B5057', light: '#646A73', dark: '#35393E', grain: '#2C3034' };
+  if (joined.includes('anthracite') || joined.includes('grey') || joined.includes('gray')) {
+    return { main: '#6B7280', light: '#9CA3AF', dark: '#4B5563', grain: '#374151' };
+  }
+  if (joined.includes('white')) {
+    return { main: '#F3EFE6', light: '#FAF8F3', dark: '#DDD5C7', grain: '#C7BDAE' };
   }
   return DEFAULT_PALETTE;
 }
@@ -406,6 +415,70 @@ export const FurnitureSvg: React.FC<FurnitureSvgProps> = ({
                   <rect x={x2 - 70} y={yBottom - 10} width="7" height="10" rx="1.5" fill={legColor} />
                   <rect x={x2 - 18} y={yBottom - 10} width="7" height="10" rx="1.5" fill={legColor} />
                 </>
+              )}
+            </g>
+          </>
+        );
+      })()}
+
+      {svgType === 'coffee-table' && (() => {
+        const tw = 210;
+        const x1 = cx - tw / 2;
+        const x2 = cx + tw / 2;
+        const yTop = 136;
+        const yBottom = 212;
+        return (
+          <>
+            <ellipse cx={cx} cy={yBottom + 2} rx={tw * 0.45} ry="9" fill="#2C2C2C" opacity="0.12" />
+            <g filter={`url(#${shadowId})`}>
+              <path d={`M${x1 + 26} ${yTop + 20} L${x1 + 16} ${yBottom} L${x1 + 26} ${yBottom} L${x1 + 36} ${yTop + 20} Z`} fill={legColor} />
+              <path d={`M${x2 - 26} ${yTop + 20} L${x2 - 16} ${yBottom} L${x2 - 26} ${yBottom} L${x2 - 36} ${yTop + 20} Z`} fill={legColor} />
+              <rect x={x1 + 22} y={yBottom - 26} width={tw - 44} height="8" rx="3" fill={mat.dark} opacity="0.85" />
+              <polygon
+                points={`${x1 + 16},${yTop} ${x2 - 16},${yTop} ${x2},${yTop + 16} ${x1},${yTop + 16}`}
+                fill={`url(#${woodTopId})`}
+              />
+              <polygon
+                points={`${x1 + 16},${yTop} ${x2 - 16},${yTop} ${x2},${yTop + 16} ${x1},${yTop + 16}`}
+                fill={`url(#${woodGrainId})`}
+              />
+              <rect x={x1} y={yTop + 16} width={tw} height="11" rx="4" fill={`url(#${woodMainId})`} />
+              {hasOilSheen && (
+                <polygon
+                  points={`${x1 + 36},${yTop + 3} ${x1 + 108},${yTop + 3} ${x1 + 90},${yTop + 13} ${x1 + 24},${yTop + 13}`}
+                  fill="#FFFFFF"
+                  opacity="0.25"
+                />
+              )}
+            </g>
+          </>
+        );
+      })()}
+
+      {svgType === 'bed-frame' && (() => {
+        const bw = 232;
+        const x1 = cx - bw / 2;
+        const x2 = cx + bw / 2;
+        const yBottom = 216;
+        return (
+          <>
+            <ellipse cx={cx} cy={yBottom + 4} rx={bw * 0.48} ry="9" fill="#2C2C2C" opacity="0.12" />
+            <g filter={`url(#${shadowId})`}>
+              {/* Headboard */}
+              <rect x={x1 + 8} y={66} width={bw - 16} height="92" rx="6" fill={`url(#${woodMainId})`} />
+              <rect x={x1 + 8} y={66} width={bw - 16} height="92" rx="6" fill={`url(#${woodGrainId})`} />
+              <line x1={x1 + 18} y1={96} x2={x2 - 18} y2={96} stroke={mat.dark} strokeWidth="1.5" opacity="0.55" />
+              {/* Pillows & Mattress */}
+              <rect x={x1 + 24} y={114} width="82" height="32" rx="8" fill="#F4F1EA" stroke="#D5CCBE" strokeWidth="1.2" />
+              <rect x={cx + 8} y={114} width="82" height="32" rx="8" fill="#F4F1EA" stroke="#D5CCBE" strokeWidth="1.2" />
+              <rect x={x1 + 12} y={138} width={bw - 24} height="34" rx="6" fill="#FAF8F3" stroke="#DDD5C7" strokeWidth="1.2" />
+              <rect x={x1 + 12} y={152} width={bw - 24} height="22" rx="4" fill="#5D6B4A" opacity="0.85" />
+              {/* Timber Side Rails & Legs */}
+              <rect x={x1} y={170} width={bw} height="22" rx="4" fill={`url(#${woodMainId})`} />
+              <rect x={x1 + 10} y={192} width="12" height="24" rx="2" fill={legColor} />
+              <rect x={x2 - 22} y={192} width="12" height="24" rx="2" fill={legColor} />
+              {hasOilSheen && (
+                <rect x={x1 + 16} y={74} width="24" height="60" rx="3" fill="#FFFFFF" opacity="0.14" />
               )}
             </g>
           </>

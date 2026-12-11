@@ -1,412 +1,460 @@
-import { DatabaseSync } from 'node:sqlite';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import mysql from 'mysql2/promise';
+import { loadEnvFile } from './env.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const DEFAULT_DB_PATH = path.resolve(__dirname, 'geppetto.db');
+loadEnvFile();
 
-const OAK_PALETTE = {
-  main: '#C49A6C',
-  light: '#D9B58C',
-  dark: '#9C7449',
-  grain: '#8C643B',
+const PALETTES = {
+  oak: {
+    main: '#C49A6C',
+    light: '#D9B58C',
+    dark: '#9C7449',
+    grain: '#8C643B',
+  },
+  walnut: {
+    main: '#6E4A30',
+    light: '#8A6042',
+    dark: '#4D321F',
+    grain: '#3E2616',
+  },
+  beech: {
+    main: '#E3CFAF',
+    light: '#F0E2CA',
+    dark: '#C4AD89',
+    grain: '#B59B74',
+  },
+  pine: {
+    main: '#DFBA88',
+    light: '#EDD1A8',
+    dark: '#B8915E',
+    grain: '#A47D4A',
+  },
+  mdf: {
+    main: '#D2B592',
+    light: '#E3CCB0',
+    dark: '#AE8E6A',
+    grain: '#997A57',
+  },
+  plywood: {
+    main: '#D8BD97',
+    light: '#E8D3B3',
+    dark: '#B29671',
+    grain: '#9C805C',
+  },
+  black: {
+    main: '#2E2F31',
+    light: '#45474A',
+    dark: '#1C1D1E',
+    grain: '#141516',
+  },
+  grey: {
+    main: '#6B7280',
+    light: '#9CA3AF',
+    dark: '#4B5563',
+    grain: '#374151',
+  },
+  white: {
+    main: '#F3EFE6',
+    light: '#FAF8F3',
+    dark: '#DDD5C7',
+    grain: '#C7BDAE',
+  },
 };
 
-const WALNUT_PALETTE = {
-  main: '#6E4A30',
-  light: '#8A6042',
-  dark: '#4D321F',
-  grain: '#3E2616',
-};
-
-const BIRCH_PALETTE = {
-  main: '#E3CFAF',
-  light: '#F0E2CA',
-  dark: '#C4AD89',
-  grain: '#B59B74',
-};
-
-const CHARCOAL_PALETTE = {
-  main: '#2E2F31',
-  light: '#45474A',
-  dark: '#1C1D1E',
-  grain: '#141516',
-};
-
-const ANTHRACITE_PALETTE = {
-  main: '#4B5057',
-  light: '#646A73',
-  dark: '#35393E',
-  grain: '#2C3034',
-};
-
-export function initDatabase(dbPath = DEFAULT_DB_PATH) {
-  const db = new DatabaseSync(dbPath);
-  db.exec(`
-    PRAGMA foreign_keys = ON;
-    PRAGMA journal_mode = WAL;
-
-    CREATE TABLE IF NOT EXISTS customers (
-      customer_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      full_name TEXT NOT NULL,
-      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      password_hash TEXT NOT NULL,
-      phone TEXT,
-      default_address TEXT,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS staff_users (
-      staff_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      full_name TEXT NOT NULL,
-      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('ADMIN','ACCOUNTANT','PRODUCTION_MANAGER','QUALITY_INSPECTOR','WAREHOUSE_OFFICER')),
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS sessions (
-      token TEXT PRIMARY KEY,
-      account_type TEXT NOT NULL CHECK(account_type IN ('CUSTOMER','STAFF')),
-      account_id INTEGER NOT NULL,
-      role TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      expires_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS products (
-      product_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      base_price REAL NOT NULL CHECK(base_price > 0),
-      category TEXT NOT NULL CHECK(category IN ('Dining Room','Study Room','Bedroom','Living Room')),
-      description TEXT NOT NULL,
-      svg_type TEXT NOT NULL,
-      default_delivery_fee REAL NOT NULL CHECK(default_delivery_fee >= 0),
-      badge TEXT NOT NULL,
-      is_new INTEGER NOT NULL DEFAULT 0
-    );
-
-    CREATE TABLE IF NOT EXISTS customization_options (
-      option_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      product_id INTEGER NOT NULL REFERENCES products(product_id) ON DELETE CASCADE,
-      option_group TEXT NOT NULL CHECK(option_group IN ('MATERIAL','COLOR','FINISH','OTHER')),
-      option_value TEXT NOT NULL,
-      extra_cost REAL NOT NULL CHECK(extra_cost >= 0),
-      swatch_bg TEXT,
-      wood_palette_json TEXT,
-      svg_feature TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS materials (
-      material_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      unit TEXT NOT NULL,
-      qty_on_hand REAL NOT NULL CHECK(qty_on_hand >= 0),
-      restock_qty REAL CHECK(restock_qty IS NULL OR restock_qty > 0),
-      restock_date TEXT,
-      low_stock_threshold REAL NOT NULL DEFAULT 10 CHECK(low_stock_threshold >= 0)
-    );
-
-    CREATE TABLE IF NOT EXISTS shipments (
-      shipment_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      material_id INTEGER NOT NULL REFERENCES materials(material_id) ON DELETE RESTRICT,
-      supplier_name TEXT NOT NULL DEFAULT 'Anatolian Timber & Hardware',
-      unit_cost REAL NOT NULL DEFAULT 0 CHECK(unit_cost >= 0),
-      qty_received REAL NOT NULL CHECK(qty_received > 0),
-      qty_remaining REAL NOT NULL CHECK(qty_remaining >= 0),
-      received_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS product_materials (
-      product_id INTEGER NOT NULL REFERENCES products(product_id) ON DELETE CASCADE,
-      material_id INTEGER NOT NULL REFERENCES materials(material_id) ON DELETE RESTRICT,
-      qty_required REAL NOT NULL CHECK(qty_required > 0),
-      PRIMARY KEY(product_id, material_id)
-    );
-
-    CREATE TABLE IF NOT EXISTS quotations (
-      quotation_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      customer_id INTEGER NOT NULL REFERENCES customers(customer_id) ON DELETE RESTRICT,
-      product_id INTEGER NOT NULL REFERENCES products(product_id) ON DELETE RESTRICT,
-      revision_of INTEGER REFERENCES quotations(quotation_id) ON DELETE RESTRICT,
-      delivery_fee REAL NOT NULL CHECK(delivery_fee >= 0),
-      material_cost_snapshot REAL,
-      status TEXT NOT NULL CHECK(status IN ('ISSUED','ACCEPTED','SUPERSEDED')),
-      issued_at TEXT NOT NULL,
-      valid_until TEXT NOT NULL,
-      accepted_at TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS quotation_options (
-      quotation_id INTEGER NOT NULL REFERENCES quotations(quotation_id) ON DELETE CASCADE,
-      option_id INTEGER NOT NULL REFERENCES customization_options(option_id) ON DELETE RESTRICT,
-      PRIMARY KEY(quotation_id, option_id)
-    );
-
-    CREATE TABLE IF NOT EXISTS orders (
-      order_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      quotation_id INTEGER NOT NULL UNIQUE REFERENCES quotations(quotation_id) ON DELETE RESTRICT,
-      customer_id INTEGER NOT NULL REFERENCES customers(customer_id) ON DELETE RESTRICT,
-      delivery_address TEXT NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('CONFIRMED','IN_PRODUCTION','QUALITY_CHECK','READY_FOR_DELIVERY','DISPATCHED','DELIVERED','CANCELLED')),
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS order_status_history (
-      history_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      order_id INTEGER NOT NULL REFERENCES orders(order_id) ON DELETE CASCADE,
-      status TEXT NOT NULL,
-      changed_at TEXT NOT NULL,
-      changed_by_role TEXT NOT NULL,
-      note TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS payments (
-      payment_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      order_id INTEGER NOT NULL REFERENCES orders(order_id) ON DELETE RESTRICT,
-      payment_type TEXT NOT NULL CHECK(payment_type IN ('DEPOSIT','BALANCE','REFUND')),
-      amount REAL NOT NULL CHECK(amount > 0),
-      paid_at TEXT NOT NULL,
-      reference_note TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS quality_inspections (
-      inspection_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      order_id INTEGER NOT NULL REFERENCES orders(order_id) ON DELETE CASCADE,
-      inspected_at TEXT NOT NULL,
-      result TEXT NOT NULL CHECK(result IN ('PASS','FAIL')),
-      notes TEXT NOT NULL
-    );
-  `);
-
-  const countRow = db.prepare('SELECT COUNT(*) AS count FROM products').get();
-  if (countRow.count === 0) {
-    seedStoreCatalogAndInventory(db);
-  }
-
-  // Safe migration for existing DBs: add material_cost_snapshot to quotations if missing
-  const quoteCols = db.prepare('PRAGMA table_info(quotations)').all();
-  if (!quoteCols.some((c) => c.name === 'material_cost_snapshot')) {
-    db.exec('ALTER TABLE quotations ADD COLUMN material_cost_snapshot REAL');
-  }
-
-  // Ensure shipments table is seeded for existing materials (FIFO inventory batches)
-  const shipCount = db.prepare('SELECT COUNT(*) AS count FROM shipments').get();
-  if (shipCount.count === 0) {
-    seedInitialShipmentsFromMaterials(db);
-  }
-
-  return db;
+export function getMysqlConfig(overrides = {}) {
+  return {
+    host: overrides.host ?? process.env.MYSQL_HOST ?? '127.0.0.1',
+    port: Number(overrides.port ?? process.env.MYSQL_PORT ?? 3306),
+    user: overrides.user ?? process.env.MYSQL_USER ?? 'root',
+    password: overrides.password ?? process.env.MYSQL_PASSWORD ?? '',
+    database: overrides.database ?? process.env.MYSQL_DATABASE ?? 'geppetto',
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0,
+    decimalNumbers: true,
+    charset: 'utf8mb4',
+  };
 }
 
-function seedInitialShipmentsFromMaterials(db) {
-  const mats = db.prepare('SELECT material_id, qty_on_hand FROM materials WHERE qty_on_hand > 0').all();
-  const ins = db.prepare(`
-    INSERT INTO shipments (material_id, supplier_name, unit_cost, qty_received, qty_remaining, received_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
-  const baseTime = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
-  for (const m of mats) {
-    const unitCost = m.material_id <= 3 ? 450 : 180;
-    ins.run(m.material_id, 'Anatolian Timber & Hardware', unitCost, m.qty_on_hand, m.qty_on_hand, baseTime);
-  }
+export async function initDatabase(overrides = {}) {
+  const cfg = getMysqlConfig(overrides);
+  const pool = mysql.createPool(cfg);
+
+  // Verify connectivity and ensure web app extension tables exist
+  await pool.query('SELECT 1');
+  await ensureExtensionTables(pool);
+  return pool;
 }
 
-function seedStoreCatalogAndInventory(db) {
-  const products = [
-    [1, 'Natural Oak Dining Table', 31250.0, 'Dining Room', 'Handcrafted solid timber tabletop with tapered joinery legs. Ideal for warm, architectural dining spaces.', 'dining-table', 1000.0, 'Customizable', 1],
-    [2, 'Modular Open Bookshelf', 17000.0, 'Study Room', 'Airy architectural shelving frame with cross-braced joinery and optional enclosed lower cabinet.', 'bookshelf', 1000.0, 'Modular Shelving', 0],
-    [3, 'Multi-Purpose Wardrobe', 47250.0, 'Bedroom', 'Generous three-bay bespoke wardrobe crafted from kiln-dried hardwood with silent hardware upgrades.', 'wardrobe', 1000.0, 'Bay & Mirror Spec', 1],
-    [4, 'Retro Slatted TV Unit', 22250.0, 'Living Room', 'Scandinavian low-profile media console featuring warm timber doors, open centerpiece bay, and concealed routing.', 'tv-unit', 1000.0, 'Timber & Finish', 0],
-    [5, 'Minimalist Study Desk', 19000.0, 'Study Room', 'Ergonomic solid-surface studio desk with integrated pencil tray and optional under-mount drawer pedestal.', 'study-desk', 1000.0, 'Workspace Spec', 1],
-    [6, 'Modular Wooden-Base Sofa', 61250.0, 'Living Room', 'Deep upholstered cushions resting on an exposed solid timber plinth with custom leg and chaise configurations.', 'modular-sofa', 1000.0, 'Plinth & Fabric', 0],
-  ];
+async function ensureExtensionTables(pool) {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS StaffUsers (
+      staff_id      INT          NOT NULL AUTO_INCREMENT,
+      full_name     VARCHAR(100) NOT NULL,
+      email         VARCHAR(100) NOT NULL,
+      password_hash VARCHAR(255) NOT NULL,
+      role          ENUM('ADMIN','ACCOUNTANT','PRODUCTION_MANAGER','QUALITY_INSPECTOR','WAREHOUSE_OFFICER') NOT NULL,
+      created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (staff_id),
+      CONSTRAINT uq_staff_email UNIQUE (email)
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4
+  `);
 
-  const options = [
-    // Product 1
-    [101, 1, 'MATERIAL', 'European White Oak', 0.0, 'linear-gradient(135deg, #D9B58C 0%, #C49A6C 55%, #9C7449 100%)', OAK_PALETTE, null],
-    [102, 1, 'MATERIAL', 'American Black Walnut', 280.0, 'linear-gradient(135deg, #8A6042 0%, #6E4A30 55%, #4D321F 100%)', WALNUT_PALETTE, null],
-    [103, 1, 'COLOR', 'Natural Honey Stain', 0.0, '#C49A6C', null, null],
-    [104, 1, 'COLOR', 'Smoked Espresso Tint', 95.0, '#4D321F', WALNUT_PALETTE, null],
-    [105, 1, 'FINISH', 'Raw Matte Wax', 0.0, null, null, null],
-    [106, 1, 'FINISH', 'Waterproof Natural Oil Seal', 110.0, null, null, 'natural-oil'],
-    [107, 1, 'OTHER', 'Butterfly Extension Leaf (+40 cm)', 320.0, null, null, 'extension'],
-    [108, 1, 'OTHER', 'Matte Black Steel Legs', 185.0, null, null, 'metal-legs'],
-    // Product 2
-    [201, 2, 'MATERIAL', 'Baltic Birch & Oak Veneer', 0.0, 'linear-gradient(135deg, #F0E2CA 0%, #E3CFAF 55%, #C4AD89 100%)', BIRCH_PALETTE, null],
-    [202, 2, 'MATERIAL', 'Solid European Oak', 210.0, 'linear-gradient(135deg, #D9B58C 0%, #C49A6C 55%, #9C7449 100%)', OAK_PALETTE, null],
-    [203, 2, 'COLOR', 'Warm Sand Tone', 0.0, '#E3CFAF', null, null],
-    [204, 2, 'COLOR', 'Anthracite Matte Lacquer', 130.0, '#4B5057', ANTHRACITE_PALETTE, null],
-    [205, 2, 'FINISH', 'Satin Beeswax', 0.0, null, null, null],
-    [206, 2, 'FINISH', 'UV Satin Varnish', 75.0, null, null, 'natural-oil'],
-    [207, 2, 'OTHER', 'Extra Solid Timber Shelf (+1 Tier)', 95.0, null, null, 'extra-shelf'],
-    [208, 2, 'OTHER', 'Lower Double-Door Cabinet Module', 240.0, null, null, 'bottom-cabinet'],
-    // Product 3
-    [301, 3, 'MATERIAL', 'European White Oak', 0.0, 'linear-gradient(135deg, #D9B58C 0%, #C49A6C 55%, #9C7449 100%)', OAK_PALETTE, null],
-    [302, 3, 'MATERIAL', 'American Black Walnut', 420.0, 'linear-gradient(135deg, #8A6042 0%, #6E4A30 55%, #4D321F 100%)', WALNUT_PALETTE, null],
-    [303, 3, 'COLOR', 'Clear Natural Grain', 0.0, '#C49A6C', null, null],
-    [304, 3, 'COLOR', 'Charcoal Ebonized Ash', 190.0, '#2E2F31', CHARCOAL_PALETTE, null],
-    [305, 3, 'FINISH', 'Hand-Rubbed Matte Oil', 0.0, null, null, null],
-    [306, 3, 'FINISH', 'High-Durability Silk Lacquer', 150.0, null, null, 'natural-oil'],
-    [307, 3, 'OTHER', 'Center Full-Height Beveled Mirror', 260.0, null, null, 'mirror-door'],
-    [308, 3, 'OTHER', 'Soft-Close Hinge & 3-Drawer Bay', 310.0, null, null, 'extra-drawer'],
-    // Product 4
-    [401, 4, 'MATERIAL', 'European White Oak', 0.0, 'linear-gradient(135deg, #D9B58C 0%, #C49A6C 55%, #9C7449 100%)', OAK_PALETTE, null],
-    [402, 4, 'MATERIAL', 'American Black Walnut', 220.0, 'linear-gradient(135deg, #8A6042 0%, #6E4A30 55%, #4D321F 100%)', WALNUT_PALETTE, null],
-    [403, 4, 'COLOR', 'Golden Natural Tone', 0.0, '#C49A6C', null, null],
-    [404, 4, 'COLOR', 'Nordic Pale Birch Wash', 65.0, '#E3CFAF', BIRCH_PALETTE, null],
-    [405, 4, 'FINISH', 'Matte Hardwax Oil', 0.0, null, null, null],
-    [406, 4, 'FINISH', 'Semi-Gloss Danish Oil', 80.0, null, null, 'natural-oil'],
-    [407, 4, 'OTHER', 'Concealed Cable Routing & Grommet', 65.0, null, null, 'cable-channel'],
-    [408, 4, 'OTHER', 'Matte Black Steel Hairpin Frame', 140.0, null, null, 'metal-legs'],
-    // Product 5
-    [501, 5, 'MATERIAL', 'European White Oak', 0.0, 'linear-gradient(135deg, #D9B58C 0%, #C49A6C 55%, #9C7449 100%)', OAK_PALETTE, null],
-    [502, 5, 'MATERIAL', 'Light Scandinavian Birch', 85.0, 'linear-gradient(135deg, #F0E2CA 0%, #E3CFAF 55%, #C4AD89 100%)', BIRCH_PALETTE, null],
-    [503, 5, 'COLOR', 'Natural Clear Oil', 0.0, '#C49A6C', null, null],
-    [504, 5, 'COLOR', 'Matte Black Ash Stain', 110.0, '#2E2F31', CHARCOAL_PALETTE, null],
-    [505, 5, 'FINISH', 'Velvet Matte Seal', 0.0, null, null, null],
-    [506, 5, 'FINISH', 'Scratch-Resistant Polyurethane', 90.0, null, null, 'natural-oil'],
-    [507, 5, 'OTHER', '2-Drawer Suspended Pedestal', 215.0, null, null, 'extra-drawer'],
-    [508, 5, 'OTHER', 'Integrated Power & Cable Tray', 95.0, null, null, 'cable-channel'],
-    // Product 6
-    [601, 6, 'MATERIAL', 'European White Oak Plinth', 0.0, 'linear-gradient(135deg, #D9B58C 0%, #C49A6C 55%, #9C7449 100%)', OAK_PALETTE, null],
-    [602, 6, 'MATERIAL', 'American Black Walnut Plinth', 340.0, 'linear-gradient(135deg, #8A6042 0%, #6E4A30 55%, #4D321F 100%)', WALNUT_PALETTE, null],
-    [603, 6, 'COLOR', 'Warm Oatmeal Boucle', 0.0, '#F4F1EA', null, null],
-    [604, 6, 'COLOR', 'Organic Sand Belgian Linen', 240.0, '#E6DEC8', null, 'linen-fabric'],
-    [605, 6, 'FINISH', 'Natural Beeswax Base Polish', 0.0, null, null, null],
-    [606, 6, 'FINISH', 'Moisture-Shield Timber Oil', 120.0, null, null, 'natural-oil'],
-    [607, 6, 'OTHER', 'Chaise Lounge Ottoman Module', 480.0, null, null, 'ottoman-module'],
-    [608, 6, 'OTHER', 'Matte Black Architectural Legs', 165.0, null, null, 'metal-legs'],
-  ];
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS Sessions (
+      token        VARCHAR(128) NOT NULL,
+      account_type ENUM('CUSTOMER','STAFF') NOT NULL,
+      account_id   INT          NOT NULL,
+      role         VARCHAR(40)  NOT NULL,
+      created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      expires_at   DATETIME     NOT NULL,
+      PRIMARY KEY (token),
+      INDEX ix_sessions_account (account_type, account_id)
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4
+  `);
 
-  const materials = [
-    [1, 'European White Oak Plank', 'board-ft', 140, null, null, 30],
-    [2, 'American Black Walnut Timber', 'board-ft', 60, null, null, 20],
-    [3, 'Baltic Birch Plywood', 'sheet', 40, null, null, 12],
-    [4, 'Natural Linseed Wood Oil', 'liter', 35, null, null, 10],
-    [5, 'Matte Black Steel Hardware Kit', 'set', 25, null, null, 8],
-    [6, 'Soft-Close Concealed Hinge Pack', 'set', 45, null, null, 10],
-    [7, 'Beveled Mirror Glass Panel', 'panel', 20, null, null, 10],
-    [8, 'Natural Linen Upholstery Fabric', 'meter', 60, null, null, 15],
-  ];
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS CustomerProfiles (
+      customer_id     INT          NOT NULL,
+      phone           VARCHAR(40)  NULL,
+      default_address VARCHAR(255) NULL,
+      created_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (customer_id),
+      CONSTRAINT fk_custprofiles_customer FOREIGN KEY (customer_id)
+        REFERENCES Customers (customer_id) ON DELETE CASCADE
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4
+  `);
 
-  const productMaterials = [
-    [1, 1, 24],
-    [1, 4, 2],
-    [1, 5, 1],
-    [2, 3, 8],
-    [2, 4, 1],
-    [3, 2, 18],
-    [3, 6, 6],
-    [3, 4, 3],
-    [4, 1, 14],
-    [4, 6, 2],
-    [5, 1, 12],
-    [5, 4, 1],
-    [6, 1, 16],
-    [6, 8, 12],
-  ];
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ProductCatalogMeta (
+      product_id           INT           NOT NULL,
+      category             ENUM('Dining Room','Study Room','Bedroom','Living Room') NOT NULL DEFAULT 'Living Room',
+      description          TEXT          NOT NULL,
+      svg_type             VARCHAR(60)   NOT NULL DEFAULT 'bespoke-console',
+      default_delivery_fee DECIMAL(10,2) NOT NULL DEFAULT 175.00,
+      badge                VARCHAR(80)   NOT NULL DEFAULT 'Custom Made',
+      is_new               TINYINT(1)    NOT NULL DEFAULT 0,
+      PRIMARY KEY (product_id),
+      CONSTRAINT fk_prodmeta_product FOREIGN KEY (product_id)
+        REFERENCES Products (product_id) ON DELETE CASCADE
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4
+  `);
 
-  db.exec('BEGIN');
-  try {
-    const insProd = db.prepare(`
-      INSERT INTO products (product_id, name, base_price, category, description, svg_type, default_delivery_fee, badge, is_new)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const p of products) insProd.run(...p);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS MaterialSettings (
+      material_id         INT           NOT NULL,
+      low_stock_threshold DECIMAL(12,3) NOT NULL DEFAULT 50.000,
+      PRIMARY KEY (material_id),
+      CONSTRAINT fk_matsettings_material FOREIGN KEY (material_id)
+        REFERENCES Materials (material_id) ON DELETE CASCADE
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4
+  `);
 
-    const insOpt = db.prepare(`
-      INSERT INTO customization_options (option_id, product_id, option_group, option_value, extra_cost, swatch_bg, wood_palette_json, svg_feature)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const o of options) {
-      insOpt.run(
-        o[0],
-        o[1],
-        o[2],
-        o[3],
-        o[4],
-        o[5],
-        o[6] ? JSON.stringify(o[6]) : null,
-        o[7]
-      );
-    }
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ShipmentMeta (
+      shipment_id   INT          NOT NULL,
+      supplier_name VARCHAR(150) NOT NULL DEFAULT 'Anatolian Timber & Hardware',
+      PRIMARY KEY (shipment_id),
+      CONSTRAINT fk_shipmeta_shipment FOREIGN KEY (shipment_id)
+        REFERENCES Shipments (shipment_id) ON DELETE CASCADE
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4
+  `);
 
-    const insMat = db.prepare(`
-      INSERT INTO materials (material_id, name, unit, qty_on_hand, restock_qty, restock_date, low_stock_threshold)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const m of materials) insMat.run(...m);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS PaymentMeta (
+      payment_id     INT  NOT NULL,
+      reference_note TEXT NULL,
+      PRIMARY KEY (payment_id),
+      CONSTRAINT fk_paymeta_payment FOREIGN KEY (payment_id)
+        REFERENCES Payments (payment_id) ON DELETE CASCADE
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4
+  `);
 
-    const insBom = db.prepare(`
-      INSERT INTO product_materials (product_id, material_id, qty_required)
-      VALUES (?, ?, ?)
-    `);
-    for (const pm of productMaterials) insBom.run(...pm);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS QualityInspectionNotes (
+      inspection_id INT  NOT NULL,
+      notes         TEXT NOT NULL,
+      PRIMARY KEY (inspection_id),
+      CONSTRAINT fk_qcnotes_inspection FOREIGN KEY (inspection_id)
+        REFERENCES QualityInspections (inspection_id) ON DELETE CASCADE
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4
+  `);
 
-    db.exec('COMMIT');
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK');
-    } catch {
-      // ignore rollback error
-    }
-    throw err;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS OrderStatusHistoryMeta (
+      history_id      BIGINT      NOT NULL,
+      changed_by_role VARCHAR(40) NOT NULL DEFAULT 'SYSTEM',
+      note            TEXT        NOT NULL,
+      PRIMARY KEY (history_id),
+      CONSTRAINT fk_oshmeta_history FOREIGN KEY (history_id)
+        REFERENCES OrderStatusHistory (history_id) ON DELETE CASCADE
+    ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4
+  `);
+}
+
+export function toIso(val) {
+  if (!val) return new Date().toISOString();
+  if (val instanceof Date) return val.toISOString();
+  const parsed = new Date(val);
+  return Number.isNaN(parsed.getTime()) ? String(val) : parsed.toISOString();
+}
+
+export function toDateOnly(val) {
+  if (!val) return null;
+  if (val instanceof Date) return val.toISOString().slice(0, 10);
+  const s = String(val);
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const parsed = new Date(val);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+}
+
+export function toMysqlDatetime(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  return d.toISOString().slice(0, 19).replace('T', ' ');
+}
+
+function inferProductDefaults(name) {
+  const lower = String(name || '').toLowerCase();
+  if (lower.includes('dining')) {
+    return { category: 'Dining Room', svgType: 'dining-table', delivery: 175, badge: 'Solid Oak' };
   }
+  if (lower.includes('coffee')) {
+    return { category: 'Living Room', svgType: 'coffee-table', delivery: 200, badge: 'Living Room' };
+  }
+  if (lower.includes('bookshelf') || lower.includes('shelf')) {
+    return { category: 'Study Room', svgType: 'bookshelf', delivery: 150, badge: 'Modular Shelving' };
+  }
+  if (lower.includes('bed')) {
+    return { category: 'Bedroom', svgType: 'bed-frame', delivery: 175, badge: 'Bedroom Frame' };
+  }
+  if (lower.includes('wardrobe')) {
+    return { category: 'Bedroom', svgType: 'wardrobe', delivery: 200, badge: 'Custom Storage' };
+  }
+  if (lower.includes('desk')) {
+    return { category: 'Study Room', svgType: 'study-desk', delivery: 150, badge: 'Workspace Spec' };
+  }
+  return { category: 'Living Room', svgType: 'bespoke-console', delivery: 175, badge: 'Custom Made' };
+}
+
+function inferOptionVisuals(optionGroup, optionValue) {
+  const val = String(optionValue || '').toLowerCase();
+  let woodPalette;
+  let swatchBg;
+  let svgFeature;
+
+  if (val.includes('walnut') || val.includes('dark brown')) {
+    woodPalette = PALETTES.walnut;
+    swatchBg = optionGroup === 'MATERIAL'
+      ? 'linear-gradient(135deg, #8A6042 0%, #6E4A30 55%, #4D321F 100%)'
+      : '#4D321F';
+  } else if (val.includes('oak') || val.includes('natural') || val.includes('honey')) {
+    woodPalette = PALETTES.oak;
+    swatchBg = optionGroup === 'MATERIAL'
+      ? 'linear-gradient(135deg, #D9B58C 0%, #C49A6C 55%, #9C7449 100%)'
+      : '#C49A6C';
+  } else if (val.includes('beech')) {
+    woodPalette = PALETTES.beech;
+    swatchBg = 'linear-gradient(135deg, #F0E2CA 0%, #E3CFAF 55%, #C4AD89 100%)';
+  } else if (val.includes('pine')) {
+    woodPalette = PALETTES.pine;
+    swatchBg = 'linear-gradient(135deg, #EDD1A8 0%, #DFBA88 55%, #B8915E 100%)';
+  } else if (val.includes('mdf')) {
+    woodPalette = PALETTES.mdf;
+    swatchBg = 'linear-gradient(135deg, #E3CCB0 0%, #D2B592 55%, #AE8E6A 100%)';
+  } else if (val.includes('plywood')) {
+    woodPalette = PALETTES.plywood;
+    swatchBg = 'linear-gradient(135deg, #E8D3B3 0%, #D8BD97 55%, #B29671 100%)';
+  } else if (val.includes('black')) {
+    woodPalette = PALETTES.black;
+    swatchBg = '#2E2F31';
+  } else if (val.includes('grey') || val.includes('gray')) {
+    woodPalette = PALETTES.grey;
+    swatchBg = '#6B7280';
+  } else if (val.includes('white')) {
+    woodPalette = PALETTES.white;
+    swatchBg = '#F3EFE6';
+  }
+
+  if (optionGroup === 'FINISH') {
+    if (val.includes('gloss') || val.includes('lacquer') || val.includes('oil') || val.includes('satin')) {
+      svgFeature = 'natural-oil';
+    }
+  }
+
+  return { swatchBg, woodPalette, svgFeature };
 }
 
 export function mapProductRow(row) {
+  const defaults = inferProductDefaults(row.name);
   return {
-    product_id: row.product_id,
+    product_id: Number(row.product_id),
     name: row.name,
-    base_price: row.base_price,
-    category: row.category,
-    description: row.description,
-    svgType: row.svg_type,
-    default_delivery_fee: row.default_delivery_fee,
-    badge: row.badge,
-    isNew: Boolean(row.is_new),
+    base_price: Number(row.base_price),
+    category: row.category ?? defaults.category,
+    description: row.description ?? `${row.name} — Handcrafted made-to-order solid wood furniture.`,
+    svgType: row.svg_type ?? defaults.svgType,
+    default_delivery_fee:
+      row.default_delivery_fee !== undefined && row.default_delivery_fee !== null
+        ? Number(row.default_delivery_fee)
+        : defaults.delivery,
+    badge: row.badge ?? defaults.badge,
+    isNew: row.is_new !== undefined && row.is_new !== null ? Boolean(row.is_new) : false,
   };
 }
 
 export function mapOptionRow(row) {
-  let woodPalette;
-  if (row.wood_palette_json) {
-    try {
-      woodPalette = JSON.parse(row.wood_palette_json);
-    } catch {
-      woodPalette = undefined;
-    }
-  }
+  const visuals = inferOptionVisuals(row.option_group, row.option_value);
   return {
-    option_id: row.option_id,
-    product_id: row.product_id,
+    option_id: Number(row.option_id),
+    product_id: Number(row.product_id),
     option_group: row.option_group,
     option_value: row.option_value,
-    extra_cost: row.extra_cost,
-    ...(row.swatch_bg ? { swatchBg: row.swatch_bg } : {}),
-    ...(woodPalette ? { woodPalette } : {}),
-    ...(row.svg_feature ? { svgFeature: row.svg_feature } : {}),
+    extra_cost: Number(row.extra_cost),
+    ...(visuals.swatchBg ? { swatchBg: visuals.swatchBg } : {}),
+    ...(visuals.woodPalette ? { woodPalette: visuals.woodPalette } : {}),
+    ...(visuals.svgFeature ? { svgFeature: visuals.svgFeature } : {}),
   };
 }
 
 export function mapCustomerRow(row) {
   return {
-    customer_id: row.customer_id,
+    customer_id: Number(row.customer_id),
     full_name: row.full_name,
     email: row.email,
     phone: row.phone ?? null,
     default_address: row.default_address ?? null,
-    created_at: row.created_at,
+    created_at: row.created_at ? toIso(row.created_at) : new Date().toISOString(),
   };
 }
 
 export function mapStaffRow(row) {
   return {
-    staff_id: row.staff_id,
+    staff_id: Number(row.staff_id),
     full_name: row.full_name,
     email: row.email,
     role: row.role,
-    created_at: row.created_at,
+    created_at: row.created_at ? toIso(row.created_at) : new Date().toISOString(),
+  };
+}
+
+export function mapMaterialRow(row) {
+  return {
+    material_id: Number(row.material_id),
+    name: row.name,
+    unit: row.unit,
+    qty_on_hand: Number(row.stock_qty ?? row.qty_on_hand ?? 0),
+    restock_qty: row.restock_qty !== null && row.restock_qty !== undefined ? Number(row.restock_qty) : null,
+    restock_date: row.restock_date ? toDateOnly(row.restock_date) : null,
+    low_stock_threshold:
+      row.low_stock_threshold !== null && row.low_stock_threshold !== undefined
+        ? Number(row.low_stock_threshold)
+        : 50,
+  };
+}
+
+export function mapShipmentRow(row) {
+  return {
+    shipment_id: Number(row.shipment_id),
+    material_id: Number(row.material_id),
+    supplier_name: row.supplier_name ?? 'Anatolian Timber & Hardware',
+    unit_cost: Number(row.unit_cost),
+    qty_received: Number(row.qty_received),
+    qty_remaining: Number(row.qty_remaining),
+    received_at: toIso(row.received_at),
+  };
+}
+
+export function mapQuotationRow(row) {
+  return {
+    quotation_id: Number(row.quotation_id),
+    customer_id: Number(row.customer_id),
+    product_id: Number(row.product_id),
+    revision_of: row.revision_of !== null && row.revision_of !== undefined ? Number(row.revision_of) : null,
+    base_price_at_quote: Number(row.base_price_at_quote),
+    delivery_fee: Number(row.delivery_fee),
+    status: row.status,
+    issued_at: toIso(row.issued_at),
+    valid_until: toIso(row.valid_until),
+    accepted_at: row.accepted_at ? toIso(row.accepted_at) : null,
+  };
+}
+
+export function mapQuotationOptionRow(row) {
+  return {
+    quotation_id: Number(row.quotation_id),
+    option_id: Number(row.option_id),
+    extra_cost_at_quote: Number(row.extra_cost_at_quote),
+  };
+}
+
+export function mapOrderRow(row) {
+  return {
+    order_id: Number(row.order_id),
+    quotation_id: Number(row.quotation_id),
+    customer_id: Number(row.customer_id),
+    delivery_address: row.delivery_address,
+    status: row.status,
+    created_at: toIso(row.accepted_at ?? row.created_at),
+  };
+}
+
+export function mapOrderHistoryRow(row) {
+  const defaultRole = row.from_status === null ? 'CUSTOMER' : 'PRODUCTION_MANAGER';
+  const defaultNote =
+    row.from_status === null
+      ? 'Order confirmed from accepted quotation.'
+      : `Status transitioned from ${row.from_status} to ${row.to_status}.`;
+
+  return {
+    history_id: Number(row.history_id),
+    order_id: Number(row.order_id),
+    from_status: row.from_status ?? null,
+    to_status: row.to_status,
+    status: row.to_status,
+    changed_at: toIso(row.changed_at),
+    changed_by_role: row.changed_by_role ?? defaultRole,
+    note: row.note ?? defaultNote,
+  };
+}
+
+export function mapPaymentRow(row) {
+  return {
+    payment_id: Number(row.payment_id),
+    order_id: Number(row.order_id),
+    payment_type: row.payment_type,
+    amount: Number(row.amount),
+    paid_at: toIso(row.paid_at),
+    ...(row.reference_note ? { reference_note: row.reference_note } : {}),
+  };
+}
+
+export function mapInspectionRow(row) {
+  return {
+    inspection_id: Number(row.inspection_id),
+    order_id: Number(row.order_id),
+    inspected_at: toIso(row.inspected_at),
+    result: row.result,
+    notes:
+      row.notes ??
+      (row.result === 'PASS' ? 'Quality inspection passed.' : 'Quality inspection failed.'),
+  };
+}
+
+export function mapRefundPolicyRow(row) {
+  return {
+    policy_id: Number(row.policy_id),
+    from_status: row.from_status,
+    refund_percent: Number(row.refund_percent),
+    effective_from: toIso(row.effective_from),
+  };
+}
+
+export function mapIssuedDocumentRow(row) {
+  return {
+    document_id: Number(row.document_id),
+    doc_type: row.doc_type,
+    doc_year: Number(row.doc_year),
+    doc_number: Number(row.doc_number),
+    order_id: Number(row.order_id),
+    issued_at: toIso(row.issued_at),
   };
 }

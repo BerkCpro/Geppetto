@@ -62,7 +62,7 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
 
   // New material form
   const [newMatName, setNewMatName] = useState('');
-  const [newMatUnit, setNewMatUnit] = useState('board-ft');
+  const [newMatUnit, setNewMatUnit] = useState('M3');
   const [newMatQty, setNewMatQty] = useState('25');
   const [newMatThreshold, setNewMatThreshold] = useState('10');
 
@@ -426,14 +426,19 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
                   {t.warehouse.matUnitLabel}{' '}
                   <span aria-hidden="true" className="text-rose-600">*</span>
                 </label>
-                <input
+                <select
                   id="new-mat-unit"
-                  type="text"
                   required
                   value={newMatUnit}
                   onChange={(e) => setNewMatUnit(e.target.value)}
                   className="w-full min-h-[44px] bg-canvas border border-cream-dark rounded-xl px-3.5 py-2 text-sm text-ink outline-none focus:border-olive"
-                />
+                >
+                  {(['M3', 'M2', 'KG', 'METER', 'PIECE'] as const).map((u) => (
+                    <option key={u} value={u}>
+                      {u} ({translateUnit(u)})
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="geppetto-field">
                 <label htmlFor="new-mat-qty" className="block text-xs font-bold text-ink mb-1">
@@ -559,10 +564,10 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
                 <input
                   name="shipUnitCost"
                   type="number"
-                  min="0"
-                  step="10"
+                  min="0.01"
+                  step="0.50"
                   required
-                  placeholder="450"
+                  placeholder="45.00"
                   className="w-full min-h-[42px] bg-white border border-cream-dark rounded-xl px-3 py-2 text-sm text-ink outline-none focus:border-olive"
                 />
               </div>
@@ -773,8 +778,10 @@ export const Screen7WarehouseCatalogAdmin: React.FC = () => {
                     [
                       'bespoke-console',
                       'dining-table',
+                      'coffee-table',
                       'bookshelf',
                       'wardrobe',
+                      'bed-frame',
                       'tv-unit',
                       'study-desk',
                       'modular-sofa',

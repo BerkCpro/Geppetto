@@ -5,6 +5,7 @@ export const MAX_PRODUCTION_CANCEL_OPTIONS = 2;
 
 export const OPTION_GROUPS = ['MATERIAL', 'COLOR', 'FINISH', 'OTHER'];
 export const PRODUCT_CATEGORIES = ['Dining Room', 'Study Room', 'Bedroom', 'Living Room'];
+export const MATERIAL_UNITS = ['M2', 'M3', 'KG', 'METER', 'PIECE'];
 export const STAFF_ROLES = [
   'ADMIN',
   'ACCOUNTANT',
@@ -39,13 +40,13 @@ export function calculateOrderFinancials(order, pricing, allPayments) {
   const orderPayments = allPayments.filter((p) => p.order_id === order.order_id);
 
   const depositPaid = roundCurrency(
-    orderPayments.filter((p) => p.payment_type === 'DEPOSIT').reduce((s, p) => s + p.amount, 0)
+    orderPayments.filter((p) => p.payment_type === 'DEPOSIT').reduce((s, p) => s + Number(p.amount), 0)
   );
   const balancePaid = roundCurrency(
-    orderPayments.filter((p) => p.payment_type === 'BALANCE').reduce((s, p) => s + p.amount, 0)
+    orderPayments.filter((p) => p.payment_type === 'BALANCE').reduce((s, p) => s + Number(p.amount), 0)
   );
   const refundTotal = roundCurrency(
-    orderPayments.filter((p) => p.payment_type === 'REFUND').reduce((s, p) => s + p.amount, 0)
+    orderPayments.filter((p) => p.payment_type === 'REFUND').reduce((s, p) => s + Number(p.amount), 0)
   );
 
   const grossPaid = roundCurrency(depositPaid + balancePaid);
@@ -152,7 +153,7 @@ export function evaluateProductionReadiness(order, financials, bomRows, material
   if (!depositOk) {
     blockingCode = 'DEPOSIT_REQUIRED';
     blockingReasons.push(
-      `30% deposit ($${financials.requiredDeposit.toFixed(2)}) has not been paid yet.`
+      `30% deposit (${financials.requiredDeposit.toFixed(2)}) has not been paid yet.`
     );
   }
 
@@ -165,19 +166,9 @@ export function evaluateProductionReadiness(order, financials, bomRows, material
       blockingReasons.push(`Required material #${bom.material_id} is missing.`);
       continue;
     }
-    const qtyRequired = bom.qty_required;
-    const qtyOnHand = material.qty_on_hand;
-    if (qtyOnHand >= qtyRequired) {
-      continue;
-    }
-    const coveredByRestock =
-      material.restock_date !== null &&
-      String(material.restock_date).trim() !== '' &&
-      material.restock_qty !== null &&
-      material.restock_qty > 0 &&
-      qtyOnHand + material.restock_qty >= qtyRequired;
-
-    if (!coveredByRestock) {
+    const qtyRequired = Number(bom.qty_required);
+    const qtyOnHand = Number(material.qty_on_hand);
+    if (qtyOnHand < qtyRequired) {
       bomOk = false;
       blockingCode = blockingCode ?? 'MATERIAL_SHORTAGE';
       blockingReasons.push(
@@ -205,7 +196,7 @@ export function canMoveToReadyForDelivery(order, inspections, history) {
   }
 
   const qcEntries = history
-    .filter((h) => h.order_id === order.order_id && h.status === 'QUALITY_CHECK')
+    .filter((h) => h.order_id === order.order_id && (h.to_status ?? h.status) === 'QUALITY_CHECK')
     .sort((a, b) => new Date(b.changed_at).getTime() - new Date(a.changed_at).getTime());
   const latestQcEnteredMs = qcEntries[0] ? new Date(qcEntries[0].changed_at).getTime() : 0;
 
@@ -250,7 +241,7 @@ export function canDispatchOrder(order, financials) {
     return {
       allowed: false,
       code: 'BALANCE_DUE',
-      message: `Remaining balance ($${financials.remainingBalance.toFixed(2)}) must be paid before dispatch.`,
+      message: `Remaining balance (${financials.remainingBalance.toFixed(2)}) must be paid before dispatch.`,
     };
   }
   return { allowed: true, code: 'OK', message: 'Full payment confirmed.' };
@@ -316,7 +307,7 @@ export function validateRefundAmount(amount, maxRefundable) {
   if (roundCurrency(amount) > roundCurrency(maxRefundable + 0.01)) {
     return {
       code: 'REFUND_EXCEEDS_NET',
-      message: `Refund cannot exceed net refundable amount ($${maxRefundable.toFixed(2)}).`,
+      message: `Refund cannot exceed allowed refundable amount (${maxRefundable.toFixed(2)}).`,
     };
   }
   return null;
@@ -329,19 +320,19 @@ export function calculateFifoMaterialCost(bomRows, shipments) {
     if (remainingToCover <= 0) continue;
 
     const batches = shipments
-      .filter((s) => s.material_id === bom.material_id && s.qty_remaining > 0)
+      .filter((s) => s.material_id === bom.material_id && Number(s.qty_remaining) > 0)
       .sort((a, b) => {
         const tDiff = new Date(a.received_at).getTime() - new Date(b.received_at).getTime();
         return tDiff !== 0 ? tDiff : a.shipment_id - b.shipment_id;
       });
 
-    let lastUnitCost = batches.length > 0 ? batches[batches.length - 1].unit_cost : 0;
+    let lastUnitCost = batches.length > 0 ? Number(batches[batches.length - 1].unit_cost) : 0;
     for (const batch of batches) {
       if (remainingToCover <= 0) break;
-      const take = Math.min(remainingToCover, batch.qty_remaining);
-      total += take * batch.unit_cost;
+      const take = Math.min(remainingToCover, Number(batch.qty_remaining));
+      total += take * Number(batch.unit_cost);
       remainingToCover -= take;
-      lastUnitCost = batch.unit_cost;
+      lastUnitCost = Number(batch.unit_cost);
     }
     if (remainingToCover > 0 && lastUnitCost > 0) {
       total += remainingToCover * lastUnitCost;
@@ -357,8 +348,8 @@ export function validateShipmentInput(input) {
   if (!Number.isFinite(input.qtyReceived) || input.qtyReceived <= 0) {
     return { code: 'INVALID_INPUT', message: 'Shipment quantity received must be greater than 0.' };
   }
-  if (!Number.isFinite(input.unitCost) || input.unitCost < 0) {
-    return { code: 'INVALID_INPUT', message: 'Unit cost must be 0 or greater.' };
+  if (!Number.isFinite(input.unitCost) || input.unitCost <= 0) {
+    return { code: 'INVALID_INPUT', message: 'Unit cost must be greater than 0.' };
   }
   return null;
 }

@@ -3,3 +3,4 @@ dist/
 server/geppetto.db*
 *.tmp.docx
 .DS_Store
+.env

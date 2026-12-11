@@ -20,7 +20,7 @@ import {
   StaffUser,
   SystemRole,
 } from '../types/schema';
-import { calculateQuotationPricing, getQuotationOptionIds } from '../utils/businessRules';
+import { calculateQuotationPricing } from '../utils/businessRules';
 
 export interface ToastNotice {
   id: number;
@@ -316,12 +316,10 @@ export const GeppettoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!res.ok) return handleFailure(res);
       await refreshBootstrap();
       showToast(t.auth.signedInToast, 'success');
-      if (pendingProductId !== null) {
-        setActiveScreen('CATALOG');
-      }
+      setActiveScreen('CATALOG');
       return { ok: true, message: t.auth.signedInToast, id: res.data?.id };
     },
-    [handleFailure, pendingProductId, refreshBootstrap, showToast, t.auth.signedInToast]
+    [handleFailure, refreshBootstrap, showToast, t.auth.signedInToast]
   );
 
   const signUpCustomer = useCallback(
@@ -339,12 +337,10 @@ export const GeppettoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!res.ok) return handleFailure(res);
       await refreshBootstrap();
       showToast(t.auth.registeredToast, 'success');
-      if (pendingProductId !== null) {
-        setActiveScreen('CATALOG');
-      }
+      setActiveScreen('CATALOG');
       return { ok: true, message: t.auth.registeredToast, id: res.data?.id };
     },
-    [handleFailure, pendingProductId, refreshBootstrap, showToast, t.auth.registeredToast]
+    [handleFailure, refreshBootstrap, showToast, t.auth.registeredToast]
   );
 
   const logout = useCallback(async () => {
@@ -778,12 +774,20 @@ export const GeppettoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const getQuotationDetails = useCallback(
     (quotation: Quotation) => {
       const product = db.products.find((p) => p.product_id === quotation.product_id);
-      const optionIds = getQuotationOptionIds(quotation.quotation_id, db.quotationOptions);
-      const options = optionIds
-        .map((id) => db.customizationOptions.find((o) => o.option_id === id))
+      const linkedQos = db.quotationOptions.filter(
+        (qo) => qo.quotation_id === quotation.quotation_id
+      );
+      const options = linkedQos
+        .map((qo) => {
+          const opt = db.customizationOptions.find((o) => o.option_id === qo.option_id);
+          if (!opt) return undefined;
+          return qo.extra_cost_at_quote !== undefined
+            ? { ...opt, extra_cost: qo.extra_cost_at_quote }
+            : opt;
+        })
         .filter((o): o is CustomizationOption => Boolean(o));
       const pricing = calculateQuotationPricing(
-        product?.base_price ?? 0,
+        quotation.base_price_at_quote ?? product?.base_price ?? 0,
         options,
         quotation.delivery_fee
       );

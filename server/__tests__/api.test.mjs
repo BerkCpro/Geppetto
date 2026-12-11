@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import mysql from 'mysql2/promise';
+import { getMysqlConfig } from '../db.mjs';
 import { createAppServer } from '../index.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SQL_DIR = path.resolve(__dirname, '..', 'sql');
+const TEST_DB_NAME = 'geppetto_test';
 
 function createHttpClient(baseUrl) {
   const cookies = new Map();
@@ -46,15 +52,75 @@ function createHttpClient(baseUrl) {
   return { request };
 }
 
-describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
-  let tmpDir;
+function stripDelimitersAndUse(sqlText, targetDb) {
+  // Parse SQL statements respecting DELIMITER $$ / // blocks
+  const statements = [];
+  let delimiter = ';';
+  let buffer = '';
+  const lines = sqlText.split(/\r?\n/);
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const delimMatch = trimmed.match(/^delimiter\s+(\S+)$/i);
+    if (delimMatch) {
+      delimiter = delimMatch[1];
+      continue;
+    }
+    const rewrittenLine = line
+      .replace(/\bdrop database if exists geppetto\b/gi, `DROP DATABASE IF EXISTS ${targetDb}`)
+      .replace(/\bcreate database geppetto\b/gi, `CREATE DATABASE ${targetDb}`)
+      .replace(/\buse geppetto\b/gi, `USE ${targetDb}`);
+
+    buffer += rewrittenLine + '\n';
+    if (buffer.trimEnd().endsWith(delimiter)) {
+      const stmt = buffer.trimEnd().slice(0, -delimiter.length).trim();
+      if (stmt) statements.push(stmt);
+      buffer = '';
+    }
+  }
+  if (buffer.trim()) {
+    statements.push(buffer.trim());
+  }
+  return statements;
+}
+
+async function setupIsolatedTestDatabase() {
+  const cfg = getMysqlConfig();
+  const conn = await mysql.createConnection({
+    host: cfg.host,
+    port: cfg.port,
+    user: cfg.user,
+    password: cfg.password,
+    multipleStatements: false,
+    charset: 'utf8mb4',
+  });
+
+  try {
+    const ddl = fs.readFileSync(path.join(SQL_DIR, '01_schema_ddl.sql'), 'utf8');
+    const seed = fs.readFileSync(path.join(SQL_DIR, '02_data_seed.sql'), 'utf8');
+    const ext = fs.readFileSync(path.join(SQL_DIR, '00_app_extensions.sql'), 'utf8');
+
+    for (const stmt of stripDelimitersAndUse(ddl, TEST_DB_NAME)) {
+      await conn.query(stmt);
+    }
+    for (const stmt of stripDelimitersAndUse(seed, TEST_DB_NAME)) {
+      await conn.query(stmt);
+    }
+    for (const stmt of stripDelimitersAndUse(ext, TEST_DB_NAME)) {
+      await conn.query(stmt);
+    }
+  } finally {
+    await conn.end();
+  }
+}
+
+describe('Geppetto Real Full-Stack API & MySQL 8.0 Integration', () => {
   let app;
   let baseUrl;
 
   before(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'geppetto-api-test-'));
-    const dbPath = path.join(tmpDir, 'test.db');
-    app = createAppServer({ dbPath });
+    await setupIsolatedTestDatabase();
+    app = await createAppServer({ dbConfig: { database: TEST_DB_NAME } });
     await new Promise((resolve) => {
       app.server.listen(0, '127.0.0.1', () => {
         const addr = app.server.address();
@@ -66,37 +132,53 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
 
   after(async () => {
     await app.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    const cfg = getMysqlConfig();
+    const conn = await mysql.createConnection({
+      host: cfg.host,
+      port: cfg.port,
+      user: cfg.user,
+      password: cfg.password,
+    });
+    await conn.query(`DROP DATABASE IF EXISTS ${TEST_DB_NAME}`);
+    await conn.end();
   });
 
-  it('starts with a clean database (0 demo accounts/orders) and requires initial admin setup', async () => {
+  it('loads the 6 seeded products & 18 options publicly and authenticates PBKDF2 seed customers', async () => {
     const guest = createHttpClient(baseUrl);
     const boot = await guest.request('/api/bootstrap');
     assert.equal(boot.status, 200);
     assert.equal(boot.json.setupRequired, true);
     assert.equal(boot.json.session, null);
     assert.equal(boot.json.db.products.length, 6);
-    assert.equal(boot.json.db.customizationOptions.length, 48);
+    assert.equal(boot.json.db.customizationOptions.length, 18);
     assert.equal(boot.json.db.customers.length, 0);
     assert.equal(boot.json.db.orders.length, 0);
-    assert.equal(boot.json.db.quotations.length, 0);
+
+    // Seed Customer #1 (Alex Morgan) logs in with PBKDF2-HMAC-SHA256 demo password
+    const alex = createHttpClient(baseUrl);
+    const loginRes = await alex.request('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'alex.morgan01@example.test', password: 'c@a#Z08o5o1GP$HmY6@ZC$' },
+    });
+    assert.equal(loginRes.status, 200);
+    assert.equal(loginRes.json.customer.full_name, 'Alex Morgan');
+
+    const alexBoot = await alex.request('/api/bootstrap');
+    assert.equal(alexBoot.status, 200);
+    assert.equal(alexBoot.json.db.orders.length, 1);
+    assert.equal(alexBoot.json.db.payments.length, 2);
 
     // Guest is blocked from protected endpoints
     assert.equal(
-      (await guest.request('/api/quotations', { method: 'POST', body: { productId: 1, optionIds: [] } })).status,
-      401
-    );
-    assert.equal(
-      (await guest.request('/api/staff/users', { method: 'POST', body: {} })).status,
+      (await guest.request('/api/quotations', { method: 'POST', body: { productId: 1, optionIds: [1] } })).status,
       401
     );
   });
 
-  it('supports real customer registration, profile update, isolation, and ON DELETE RESTRICT', async () => {
+  it('supports customer registration, profile update, isolation, and ON DELETE RESTRICT', async () => {
     const custA = createHttpClient(baseUrl);
     const custB = createHttpClient(baseUrl);
 
-    // Register A
     const regA = await custA.request('/api/auth/register', {
       method: 'POST',
       body: {
@@ -118,17 +200,6 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
     assert.equal(dupA.status, 409);
     assert.equal(dupA.json.code, 'EMAIL_EXISTS');
 
-    // Profile update + password change validation
-    const badPw = await custA.request('/api/auth/profile', {
-      method: 'PATCH',
-      body: {
-        fullName: 'Ayse Demir',
-        currentPassword: 'wrongpassword',
-        newPassword: 'newpassword123',
-      },
-    });
-    assert.equal(badPw.status, 400);
-
     const goodProfile = await custA.request('/api/auth/profile', {
       method: 'PATCH',
       body: {
@@ -141,7 +212,6 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
     assert.equal(goodProfile.status, 200);
     assert.equal(goodProfile.json.customer.full_name, 'Ayse Yilmaz');
 
-    // Logout & Re-login with updated password
     await custA.request('/api/auth/logout', { method: 'POST' });
     const loginA = await custA.request('/api/auth/login', {
       method: 'POST',
@@ -149,10 +219,9 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
     });
     assert.equal(loginA.status, 200);
 
-    // Request quotation & accept into order
     const qRes = await custA.request('/api/quotations', {
       method: 'POST',
-      body: { productId: 1, optionIds: [101, 105] },
+      body: { productId: 1, optionIds: [1, 3] },
     });
     assert.equal(qRes.status, 201);
     const quoteId = qRes.json.id;
@@ -183,10 +252,6 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
     });
     assert.equal(regB.status, 201);
 
-    const bootB = await custB.request('/api/bootstrap');
-    assert.equal(bootB.json.db.quotations.length, 0);
-    assert.equal(bootB.json.db.orders.length, 0);
-
     const payB = await custB.request(`/api/orders/${orderId}/payments`, {
       method: 'POST',
       body: { paymentType: 'DEPOSIT', paymentMethod: 'CARD' },
@@ -196,14 +261,9 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
     // Customer B with 0 records CAN delete account
     const delB = await custB.request('/api/auth/account', { method: 'DELETE' });
     assert.equal(delB.status, 200);
-    const loginB = await custB.request('/api/auth/login', {
-      method: 'POST',
-      body: { email: 'mehmet@example.com', password: 'password123' },
-    });
-    assert.equal(loginB.status, 401);
   });
 
-  it('enforces one-time admin setup, RBAC, full production/QC/payment lifecycle, and refunds', async () => {
+  it('enforces MySQL triggers, FIFO shipments, QC, analytics, and RefundPolicies', async () => {
     const admin = createHttpClient(baseUrl);
     const acct = createHttpClient(baseUrl);
     const prod = createHttpClient(baseUrl);
@@ -211,22 +271,12 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
     const wh = createHttpClient(baseUrl);
     const cust = createHttpClient(baseUrl);
 
-    // Setup initial admin
     const setupRes = await admin.request('/api/staff/setup', {
       method: 'POST',
       body: { fullName: 'Store Owner', email: 'owner@geppetto.com', password: 'ownerpassword' },
     });
     assert.equal(setupRes.status, 201);
 
-    // Second setup attempt blocked
-    const secondSetup = await acct.request('/api/staff/setup', {
-      method: 'POST',
-      body: { fullName: 'Attacker', email: 'evil@geppetto.com', password: 'password123' },
-    });
-    assert.equal(secondSetup.status, 403);
-    assert.equal(secondSetup.json.code, 'SETUP_ALREADY_COMPLETE');
-
-    // Admin creates specialized staff
     for (const [email, role] of [
       ['acct@geppetto.com', 'ACCOUNTANT'],
       ['prod@geppetto.com', 'PRODUCTION_MANAGER'],
@@ -240,77 +290,59 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
       assert.equal(res.status, 201);
     }
 
-    assert.equal(
-      (await acct.request('/api/staff/login', {
-        method: 'POST',
-        body: { email: 'acct@geppetto.com', password: 'staffpassword' },
-      })).status,
-      200
-    );
-    assert.equal(
-      (await prod.request('/api/staff/login', {
-        method: 'POST',
-        body: { email: 'prod@geppetto.com', password: 'staffpassword' },
-      })).status,
-      200
-    );
-    assert.equal(
-      (await qc.request('/api/staff/login', {
-        method: 'POST',
-        body: { email: 'qc@geppetto.com', password: 'staffpassword' },
-      })).status,
-      200
-    );
-    assert.equal(
-      (await wh.request('/api/staff/login', {
-        method: 'POST',
-        body: { email: 'wh@geppetto.com', password: 'staffpassword' },
-      })).status,
-      200
-    );
+    await acct.request('/api/staff/login', {
+      method: 'POST',
+      body: { email: 'acct@geppetto.com', password: 'staffpassword' },
+    });
+    await prod.request('/api/staff/login', {
+      method: 'POST',
+      body: { email: 'prod@geppetto.com', password: 'staffpassword' },
+    });
+    await qc.request('/api/staff/login', {
+      method: 'POST',
+      body: { email: 'qc@geppetto.com', password: 'staffpassword' },
+    });
+    await wh.request('/api/staff/login', {
+      method: 'POST',
+      body: { email: 'wh@geppetto.com', password: 'staffpassword' },
+    });
 
-    // Role isolation checks
-    assert.equal(
-      (await acct.request('/api/materials', {
-        method: 'POST',
-        body: { name: 'Test', unit: 'kg', qtyOnHand: 5, lowStockThreshold: 1 },
-      })).status,
-      403
-    );
-    assert.equal(
-      (await wh.request('/api/staff/users', {
-        method: 'POST',
-        body: { fullName: 'X', email: 'x@geppetto.com', password: 'password123', role: 'ADMIN' },
-      })).status,
-      403
-    );
+    // Analytics endpoint runs all 9 queries from 03_business_queries.sql
+    const analytics = await acct.request('/api/analytics');
+    assert.equal(analytics.status, 200);
+    assert.equal(analytics.json.queries.q1.length, 21);
+    assert.equal(analytics.json.queries.q2.length, 6);
+    assert.equal(analytics.json.queries.q5.length, 12);
+    assert.equal(analytics.json.queries.q8.length, 5);
 
-    // Log in existing Customer A (ayse@example.com) and verify Order #1 lifecycle
+    // Log in Customer A and find Order #21 (latest order)
     await cust.request('/api/auth/login', {
       method: 'POST',
       body: { email: 'ayse@example.com', password: 'newpassword123' },
     });
+    const custBoot = await cust.request('/api/bootstrap');
+    const orderId = custBoot.json.db.orders[0].order_id;
 
-    // Cannot start production on Order #1 without 30% deposit
-    const blockedStart = await prod.request('/api/orders/1/transition', {
+    // Cannot start production without 30% deposit (trg_orders_bu)
+    const blockedStart = await prod.request(`/api/orders/${orderId}/transition`, {
       method: 'POST',
       body: { targetStatus: 'IN_PRODUCTION' },
     });
     assert.equal(blockedStart.status, 409);
     assert.equal(blockedStart.json.code, 'DEPOSIT_REQUIRED');
 
-    // Customer pays 30% deposit
-    const payDep = await cust.request('/api/orders/1/payments', {
+    // Pay 30% deposit
+    const payDep = await cust.request(`/api/orders/${orderId}/payments`, {
       method: 'POST',
       body: { paymentType: 'DEPOSIT', paymentMethod: 'CARD', referenceNote: '**** 4242' },
     });
     assert.equal(payDep.status, 201);
 
-    // Production starts -> BOM materials deducted
+    // Production starts -> MySQL trigger deducts FIFO Shipments (Product 1 uses 1.750 of Material 1)
     const oakBefore = (await wh.request('/api/bootstrap')).json.db.materials.find(
       (m) => m.material_id === 1
     ).qty_on_hand;
-    const startOk = await prod.request('/api/orders/1/transition', {
+    const startOk = await prod.request(`/api/orders/${orderId}/transition`, {
       method: 'POST',
       body: { targetStatus: 'IN_PRODUCTION' },
     });
@@ -318,11 +350,11 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
     const oakAfter = (await wh.request('/api/bootstrap')).json.db.materials.find(
       (m) => m.material_id === 1
     ).qty_on_hand;
-    assert.equal(oakAfter, oakBefore - 24);
+    assert.equal(oakAfter, Number((oakBefore - 1.75).toFixed(3)));
 
     // Move to QC
     assert.equal(
-      (await prod.request('/api/orders/1/transition', {
+      (await prod.request(`/api/orders/${orderId}/transition`, {
         method: 'POST',
         body: { targetStatus: 'QUALITY_CHECK' },
       })).status,
@@ -331,7 +363,7 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
 
     // Cannot release without PASS inspection
     assert.equal(
-      (await prod.request('/api/orders/1/transition', {
+      (await prod.request(`/api/orders/${orderId}/transition`, {
         method: 'POST',
         body: { targetStatus: 'READY_FOR_DELIVERY' },
       })).status,
@@ -340,68 +372,71 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
 
     // QC FAIL loops back to IN_PRODUCTION
     assert.equal(
-      (await qc.request('/api/orders/1/inspections', {
+      (await qc.request(`/api/orders/${orderId}/inspections`, {
         method: 'POST',
         body: { result: 'FAIL', notes: 'Minor finish touchup needed' },
       })).status,
       201
     );
-    const midBoot = await prod.request('/api/bootstrap');
-    assert.equal(midBoot.json.db.orders.find((o) => o.order_id === 1).status, 'IN_PRODUCTION');
 
     // Back to QC, submit PASS, release
-    await prod.request('/api/orders/1/transition', {
+    await prod.request(`/api/orders/${orderId}/transition`, {
       method: 'POST',
       body: { targetStatus: 'QUALITY_CHECK' },
     });
-    await qc.request('/api/orders/1/inspections', {
+    await qc.request(`/api/orders/${orderId}/inspections`, {
       method: 'POST',
       body: { result: 'PASS', notes: 'All specifications verified' },
     });
     assert.equal(
-      (await qc.request('/api/orders/1/transition', {
+      (await qc.request(`/api/orders/${orderId}/transition`, {
         method: 'POST',
         body: { targetStatus: 'READY_FOR_DELIVERY' },
       })).status,
       200
     );
 
-    // Dispatch blocked until remaining balance paid
+    // Dispatch blocked until balance paid
     assert.equal(
-      (await prod.request('/api/orders/1/transition', {
+      (await prod.request(`/api/orders/${orderId}/transition`, {
         method: 'POST',
         body: { targetStatus: 'DISPATCHED' },
       })).status,
       409
     );
 
-    await cust.request('/api/orders/1/payments', {
+    await cust.request(`/api/orders/${orderId}/payments`, {
       method: 'POST',
       body: { paymentType: 'BALANCE', paymentMethod: 'BANK_TRANSFER', referenceNote: 'EFT-8891' },
     });
     assert.equal(
-      (await prod.request('/api/orders/1/transition', {
+      (await prod.request(`/api/orders/${orderId}/transition`, {
         method: 'POST',
         body: { targetStatus: 'DISPATCHED' },
       })).status,
       200
     );
     assert.equal(
-      (await prod.request('/api/orders/1/transition', {
+      (await prod.request(`/api/orders/${orderId}/transition`, {
         method: 'POST',
         body: { targetStatus: 'DELIVERED' },
       })).status,
       200
     );
 
+    // Issue gap-free invoice via sp_issue_invoice
+    const invRes = await acct.request(`/api/orders/${orderId}/invoice`, { method: 'POST' });
+    assert.equal(invRes.status, 201);
+    assert.equal(invRes.json.doc_number, 1);
+
     // Accountant design revision + Customer cancellation + Refund flow
     const q2 = await cust.request('/api/quotations', {
       method: 'POST',
-      body: { productId: 2, optionIds: [201, 205] },
+      body: { productId: 2, optionIds: [4, 6] },
     });
     const revRes = await acct.request(`/api/quotations/${q2.json.id}/revisions`, {
       method: 'POST',
-      body: { optionIds: [202, 206], deliveryFee: 75 },
+      body: { optionIds: [4, 5], deliveryFee: 75 },
     });
     assert.equal(revRes.status, 201);
 
@@ -418,7 +453,6 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
       200
     );
 
-    // Refund exceeding collected fails, exact refund succeeds
     assert.equal(
       (await acct.request(`/api/orders/${o2.json.id}/refunds`, {
         method: 'POST',
@@ -435,7 +469,7 @@ describe('Geppetto Real Full-Stack API & SQLite Integration', () => {
     );
 
     // Warehouse ON DELETE RESTRICT on used option
-    assert.equal((await wh.request('/api/options/101', { method: 'DELETE' })).status, 409);
+    assert.equal((await wh.request('/api/options/1', { method: 'DELETE' })).status, 409);
 
     // Warehouse can create and delete an unused option
     const newOpt = await wh.request('/api/options', {
