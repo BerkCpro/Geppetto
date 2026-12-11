@@ -36,6 +36,9 @@ import {
   calculateQuotationPricing,
   canAcceptQuotation,
   canCancelOrder,
+  canDispatchOrder,
+  canMoveToReadyForDelivery,
+  evaluateProductionReadiness,
   MATERIAL_UNITS,
   QUOTATION_VALIDITY_DAYS,
   roundCurrency,
@@ -211,6 +214,22 @@ function parseIntParam(raw, label = 'ID') {
     throw new HttpError(400, 'INVALID_INPUT', `Invalid ${label}.`);
   }
   return num;
+}
+
+async function hasTrigger(conn, triggerName) {
+  const [[row]] = await conn.execute(
+    'SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME = ?',
+    [triggerName]
+  );
+  return Number(row?.cnt ?? 0) > 0;
+}
+
+async function hasProcedure(pool, procName) {
+  const [[row]] = await pool.execute(
+    'SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE() AND ROUTINE_TYPE = ? AND ROUTINE_NAME = ?',
+    ['PROCEDURE', procName]
+  );
+  return Number(row?.cnt ?? 0) > 0;
 }
 
 async function getQuotationPricingFromDb(conn, quotation) {
@@ -1284,13 +1303,20 @@ export async function createAppServer({ dbConfig = {}, distDir = DEFAULT_DIST_DI
             return Number(activeOrder.order_id);
           }
 
-          // trg_orders_ai automatically logs CONFIRMED into OrderStatusHistory
+          // trg_orders_ai automatically logs CONFIRMED into OrderStatusHistory when triggers are active
           const [orderIns] = await conn.execute(
             `INSERT INTO Orders (quotation_id, status, delivery_address)
              VALUES (?, 'CONFIRMED', ?)`,
             [quotationId, deliveryAddress]
           );
           const newOrderId = Number(orderIns.insertId);
+          if (!(await hasTrigger(conn, 'trg_orders_ai'))) {
+            await conn.execute(
+              `INSERT INTO OrderStatusHistory (order_id, from_status, to_status)
+               VALUES (?, NULL, 'CONFIRMED')`,
+              [newOrderId]
+            );
+          }
           const [[histRow]] = await conn.execute(
             'SELECT MAX(history_id) AS hid FROM OrderStatusHistory WHERE order_id = ?',
             [newOrderId]
@@ -1445,6 +1471,13 @@ export async function createAppServer({ dbConfig = {}, distDir = DEFAULT_DIST_DI
           }
 
           await conn.execute("UPDATE Orders SET status = 'CANCELLED' WHERE order_id = ?", [orderId]);
+          if (!(await hasTrigger(conn, 'trg_orders_au'))) {
+            await conn.execute(
+              `INSERT INTO OrderStatusHistory (order_id, from_status, to_status)
+               VALUES (?, ?, 'CANCELLED')`,
+              [orderId, order.status]
+            );
+          }
           const [[histRow]] = await conn.execute(
             'SELECT MAX(history_id) AS hid FROM OrderStatusHistory WHERE order_id = ?',
             [orderId]
@@ -1655,10 +1688,105 @@ export async function createAppServer({ dbConfig = {}, distDir = DEFAULT_DIST_DI
             }
           }
 
+          const triggerActive = await hasTrigger(conn, 'trg_orders_bu');
+          if (!triggerActive) {
+            const [qRows] = await conn.execute(
+              'SELECT * FROM Quotations WHERE quotation_id = ?',
+              [order.quotation_id]
+            );
+            const quotation = qRows[0];
+            if (!quotation) throw new HttpError(404, 'NOT_FOUND', 'Linked quotation not found.');
+
+            const { pricing } = await getQuotationPricingFromDb(conn, quotation);
+            const [orderPayments] = await conn.execute(
+              'SELECT * FROM Payments WHERE order_id = ?',
+              [orderId]
+            );
+            const financials = calculateOrderFinancials(
+              mapOrderRow({ ...order, customer_id: quotation.customer_id, accepted_at: quotation.accepted_at }),
+              pricing,
+              orderPayments.map(mapPaymentRow)
+            );
+
+            if (order.status === 'CONFIRMED' && targetStatus === 'IN_PRODUCTION') {
+              const [bomRows] = await conn.execute(
+                'SELECT * FROM ProductMaterials WHERE product_id = ? ORDER BY material_id',
+                [quotation.product_id]
+              );
+              const [matRows] = await conn.execute('SELECT * FROM v_material_stock');
+              const readiness = evaluateProductionReadiness(
+                order,
+                financials,
+                bomRows,
+                matRows.map(mapMaterialRow)
+              );
+              if (!readiness.canStart) {
+                throw new HttpError(
+                  409,
+                  readiness.blockingCode || 'PRODUCTION_BLOCKED',
+                  readiness.blockingReasons.join(' ')
+                );
+              }
+              for (const bom of bomRows) {
+                let toDeduct = Number(bom.qty_required);
+                const [batches] = await conn.execute(
+                  'SELECT shipment_id, qty_remaining FROM Shipments WHERE material_id = ? AND qty_remaining > 0 ORDER BY received_at ASC, shipment_id ASC FOR UPDATE',
+                  [bom.material_id]
+                );
+                for (const batch of batches) {
+                  if (toDeduct <= 0) break;
+                  const avail = Number(batch.qty_remaining);
+                  const take = Math.min(toDeduct, avail);
+                  await conn.execute('UPDATE Shipments SET qty_remaining = ? WHERE shipment_id = ?', [
+                    Math.round((avail - take) * 1000) / 1000,
+                    batch.shipment_id,
+                  ]);
+                  toDeduct = Math.round((toDeduct - take) * 1000) / 1000;
+                }
+              }
+            } else if (order.status === 'IN_PRODUCTION' && targetStatus === 'QUALITY_CHECK') {
+              // valid
+            } else if (order.status === 'QUALITY_CHECK' && targetStatus === 'READY_FOR_DELIVERY') {
+              const [inspections] = await conn.execute(
+                'SELECT * FROM QualityInspections WHERE order_id = ?',
+                [orderId]
+              );
+              const [history] = await conn.execute(
+                'SELECT * FROM OrderStatusHistory WHERE order_id = ?',
+                [orderId]
+              );
+              const qcCheck = canMoveToReadyForDelivery(order, inspections, history);
+              if (!qcCheck.allowed) {
+                throw new HttpError(409, qcCheck.code, qcCheck.message);
+              }
+            } else if (order.status === 'READY_FOR_DELIVERY' && targetStatus === 'DISPATCHED') {
+              const dispatchCheck = canDispatchOrder(order, financials);
+              if (!dispatchCheck.allowed) {
+                throw new HttpError(409, dispatchCheck.code, dispatchCheck.message);
+              }
+            } else if (order.status === 'DISPATCHED' && targetStatus === 'DELIVERED') {
+              // valid
+            } else {
+              throw new HttpError(
+                409,
+                'INVALID_TRANSITION',
+                `Invalid order status transition: ${order.status} -> ${targetStatus}.`
+              );
+            }
+          }
+
           await conn.execute('UPDATE Orders SET status = ? WHERE order_id = ?', [
             targetStatus,
             orderId,
           ]);
+
+          if (!(await hasTrigger(conn, 'trg_orders_au'))) {
+            await conn.execute(
+              `INSERT INTO OrderStatusHistory (order_id, from_status, to_status)
+               VALUES (?, ?, ?)`,
+              [orderId, order.status, targetStatus]
+            );
+          }
 
           const [[histRow]] = await conn.execute(
             'SELECT MAX(history_id) AS hid FROM OrderStatusHistory WHERE order_id = ?',
@@ -1677,18 +1805,48 @@ export async function createAppServer({ dbConfig = {}, distDir = DEFAULT_DIST_DI
         return;
       }
 
-      // Production / Accountant / Admin: Issue Gap-Free Invoice via sp_issue_invoice
+      // Production / Accountant / Admin: Issue Gap-Free Invoice via sp_issue_invoice (or fallback)
       const invoiceMatch = pathname.match(/^\/api\/orders\/(\d+)\/invoice$/);
       if (method === 'POST' && invoiceMatch) {
         requireStaffRoles(session, ['ADMIN', 'ACCOUNTANT', 'PRODUCTION_MANAGER']);
         const orderId = parseIntParam(invoiceMatch[1], 'order ID');
-        const [resultSets] = await pool.query('CALL sp_issue_invoice(?)', [orderId]);
-        const row = Array.isArray(resultSets?.[0]) ? resultSets[0][0] : null;
-        sendJson(res, 201, {
-          ok: true,
-          doc_year: row?.doc_year,
-          doc_number: row?.doc_number,
-        });
+        if (await hasProcedure(pool, 'sp_issue_invoice')) {
+          const [resultSets] = await pool.query('CALL sp_issue_invoice(?)', [orderId]);
+          const row = Array.isArray(resultSets?.[0]) ? resultSets[0][0] : null;
+          sendJson(res, 201, {
+            ok: true,
+            doc_year: row?.doc_year,
+            doc_number: row?.doc_number,
+          });
+        } else {
+          const inv = await runTransaction(pool, async (conn) => {
+            const [orders] = await conn.execute(
+              "SELECT order_id FROM Orders WHERE order_id = ? AND status <> 'CANCELLED' FOR SHARE",
+              [orderId]
+            );
+            if (orders.length === 0) {
+              throw new HttpError(409, 'BUSINESS_RULE_VIOLATION', 'Order not found or cancelled');
+            }
+            const year = new Date().getUTCFullYear();
+            await conn.execute(
+              `INSERT INTO DocumentSequences (doc_type, doc_year, last_number)
+               VALUES ('INVOICE', ?, 1)
+               ON DUPLICATE KEY UPDATE last_number = last_number + 1`,
+              [year]
+            );
+            const [[seq]] = await conn.execute(
+              "SELECT last_number FROM DocumentSequences WHERE doc_type = 'INVOICE' AND doc_year = ? FOR UPDATE",
+              [year]
+            );
+            const docNumber = Number(seq.last_number);
+            await conn.execute(
+              "INSERT INTO IssuedDocuments (doc_type, doc_year, doc_number, order_id) VALUES ('INVOICE', ?, ?, ?)",
+              [year, docNumber, orderId]
+            );
+            return { doc_year: year, doc_number: docNumber };
+          });
+          sendJson(res, 201, { ok: true, ...inv });
+        }
         return;
       }
 
@@ -1737,6 +1895,13 @@ export async function createAppServer({ dbConfig = {}, distDir = DEFAULT_DIST_DI
             await conn.execute("UPDATE Orders SET status = 'IN_PRODUCTION' WHERE order_id = ?", [
               orderId,
             ]);
+            if (!(await hasTrigger(conn, 'trg_orders_au'))) {
+              await conn.execute(
+                `INSERT INTO OrderStatusHistory (order_id, from_status, to_status)
+                 VALUES (?, 'QUALITY_CHECK', 'IN_PRODUCTION')`,
+                [orderId]
+              );
+            }
             const [[histRow]] = await conn.execute(
               'SELECT MAX(history_id) AS hid FROM OrderStatusHistory WHERE order_id = ?',
               [orderId]
