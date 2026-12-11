@@ -53,14 +53,16 @@ function createHttpClient(baseUrl) {
 }
 
 function stripDelimitersAndUse(sqlText, targetDb) {
-  // Parse SQL statements respecting DELIMITER $$ / // blocks
+  // Strip /* ... */ block comments first so semicolons inside comments don't split statements
+  const withoutBlockComments = sqlText.replace(/\/\*[\s\S]*?\*\//g, '');
   const statements = [];
   let delimiter = ';';
   let buffer = '';
-  const lines = sqlText.split(/\r?\n/);
+  const lines = withoutBlockComments.split(/\r?\n/);
 
   for (const line of lines) {
     const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('--')) continue;
     const delimMatch = trimmed.match(/^delimiter\s+(\S+)$/i);
     if (delimMatch) {
       delimiter = delimMatch[1];

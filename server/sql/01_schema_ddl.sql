@@ -3,7 +3,11 @@
   Squad 15  |  Database Systems I, Fall 2026  |  Lab 3
 
   Requires MySQL 8.0.16+.  WARNING: drops and rebuilds the database.
+  For the daily overdue-deposit event, ensure:
+      SET GLOBAL event_scheduler = ON;
 */
+
+set names utf8mb4;
 
 drop database if exists geppetto;
 create database geppetto character set utf8mb4 collate utf8mb4_0900_ai_ci;
@@ -13,7 +17,6 @@ use geppetto;
    1  TABLES FROM THE LAB 2 ERD
    --------------------------------------------------------- */
 
--- Customers: email is the login, so it must be unique
 create table Customers (
     customer_id   int          not null auto_increment,
     full_name     varchar(100) not null,
@@ -23,7 +26,6 @@ create table Customers (
     constraint uq_customers_email unique (email)
 ) engine = InnoDB default charset = utf8mb4;
 
--- Products: base_price covers labour and profit, not materials
 create table Products (
     product_id int           not null auto_increment,
     name       varchar(100)  not null,
@@ -32,7 +34,6 @@ create table Products (
     constraint ck_products_base_price check (base_price > 0)
 ) engine = InnoDB default charset = utf8mb4;
 
--- Materials: stock is not kept here; it comes from Shipments
 create table Materials (
     material_id  int           not null auto_increment,
     name         varchar(100)  not null,
@@ -45,7 +46,6 @@ create table Materials (
     constraint ck_materials_restock_qty check (restock_qty > 0)
 ) engine = InnoDB default charset = utf8mb4;
 
--- CustomizationOptions: choices offered for one product
 create table CustomizationOptions (
     option_id    int           not null auto_increment,
     product_id   int           not null,
@@ -59,7 +59,6 @@ create table CustomizationOptions (
     constraint ck_options_extra_cost check (extra_cost >= 0)
 ) engine = InnoDB default charset = utf8mb4;
 
--- ProductMaterials: bill of materials (M:N junction)
 create table ProductMaterials (
     product_id   int           not null,
     material_id  int           not null,
@@ -72,7 +71,6 @@ create table ProductMaterials (
     constraint ck_productmaterials_qty check (qty_required > 0)
 ) engine = InnoDB default charset = utf8mb4;
 
--- Shipments: incoming raw material, consumed oldest first
 create table Shipments (
     shipment_id   int           not null auto_increment,
     material_id   int           not null,
@@ -89,7 +87,6 @@ create table Shipments (
     index ix_shipments_fifo (material_id, received_at, shipment_id)
 ) engine = InnoDB default charset = utf8mb4;
 
--- Quotations: prices are copied here and then frozen
 create table Quotations (
     quotation_id        int           not null auto_increment,
     customer_id         int           not null,
@@ -119,7 +116,6 @@ create table Quotations (
         or status = 'SUPERSEDED')
 ) engine = InnoDB default charset = utf8mb4;
 
--- QuotationOptions: M:N junction; the only cascade in the schema
 create table QuotationOptions (
     quotation_id        int           not null,
     option_id           int           not null,
@@ -132,7 +128,6 @@ create table QuotationOptions (
     constraint ck_quotationoptions_cost check (extra_cost_at_quote >= 0)
 ) engine = InnoDB default charset = utf8mb4;
 
--- Orders: one order per quotation
 create table Orders (
     order_id         int          not null auto_increment,
     quotation_id     int          not null,
@@ -145,7 +140,6 @@ create table Orders (
         references Quotations (quotation_id) on delete restrict
 ) engine = InnoDB default charset = utf8mb4;
 
--- Payments: append-only; a correction is a new row
 create table Payments (
     payment_id   int           not null auto_increment,
     order_id     int           not null,
@@ -158,7 +152,6 @@ create table Payments (
     constraint ck_payments_amount check (amount > 0)
 ) engine = InnoDB default charset = utf8mb4;
 
--- OrderStatusHistory: audit trail, filled by the order triggers
 create table OrderStatusHistory (
     history_id  bigint    not null auto_increment,
     order_id    int       not null,
@@ -172,7 +165,6 @@ create table OrderStatusHistory (
         references Orders (order_id) on delete restrict
 ) engine = InnoDB default charset = utf8mb4;
 
--- QualityInspections: a re-check adds a row, never edits one
 create table QualityInspections (
     inspection_id int       not null auto_increment,
     order_id      int       not null,
@@ -187,7 +179,6 @@ create table QualityInspections (
    2  TABLES ADDED IN LAB 3
    --------------------------------------------------------- */
 
--- RefundPolicies: refund percentage by the stage at cancellation
 create table RefundPolicies (
     policy_id      int          not null auto_increment,
     from_status    enum('CONFIRMED','IN_PRODUCTION','QUALITY_CHECK','READY_FOR_DELIVERY',
@@ -199,7 +190,6 @@ create table RefundPolicies (
     constraint ck_refundpolicies_percent check (refund_percent between 0 and 100)
 ) engine = InnoDB default charset = utf8mb4;
 
--- DocumentSequences: AUTO_INCREMENT leaves gaps, a locked counter does not
 create table DocumentSequences (
     doc_type    enum('INVOICE') not null,
     doc_year    smallint        not null,
@@ -208,7 +198,6 @@ create table DocumentSequences (
     constraint ck_sequences_last_number check (last_number > 0)
 ) engine = InnoDB default charset = utf8mb4;
 
--- IssuedDocuments: one invoice per order
 create table IssuedDocuments (
     document_id int             not null auto_increment,
     doc_type    enum('INVOICE') not null,
@@ -244,10 +233,10 @@ select o.order_id,
        t.customer_id,
        o.status,
        t.total_price,
-       coalesce(p.paid, 0)                 as paid_amount,
-       coalesce(p.refunded, 0)             as refunded_amount,
-       case when o.status = 'CANCELLED' then 0
-            else t.total_price - coalesce(p.paid, 0) end as outstanding_balance
+       coalesce(p.paid, 0.00)              as paid_amount,
+       coalesce(p.refunded, 0.00)          as refunded_amount,
+       cast(case when o.status = 'CANCELLED' then 0.00
+                 else t.total_price - coalesce(p.paid, 0.00) end as decimal(12,2)) as outstanding_balance
 from Orders o
 join v_quotation_totals t on t.quotation_id = o.quotation_id
 left join (
@@ -286,14 +275,12 @@ where o.status = 'CONFIRMED'
                 where p.order_id = o.order_id and p.payment_type = 'DEPOSIT'), 0)
       < round(t.total_price * 0.30, 2);
 
--- KVKK / GDPR masking
 create view v_customers_masked as
 select customer_id,
        concat(left(full_name, 1), '***')                               as full_name_masked,
        concat(left(email, 2), '***@', substring_index(email, '@', -1)) as email_masked
 from Customers;
 
--- delivery address is high-sensitivity data (Lab 2, section 4)
 create view v_orders_masked as
 select order_id,
        status,
@@ -305,7 +292,6 @@ from Orders;
    --------------------------------------------------------- */
 delimiter $$
 
--- BR-01: the option must belong to the quoted product
 create trigger trg_quotationoptions_bi before insert on QuotationOptions
 for each row
 begin
@@ -321,7 +307,6 @@ begin
     end if;
 end$$
 
--- BR-02, BR-12: quoted prices are frozen
 create trigger trg_quotationoptions_bu before update on QuotationOptions
 for each row
 begin
@@ -334,12 +319,23 @@ begin
     signal sqlstate '45000' set message_text = 'Quotation options cannot be deleted directly';
 end$$
 
--- BR-03: every quotation starts as ISSUED; acceptance is a later step
 create trigger trg_quotations_bi before insert on Quotations
 for each row
 begin
     if new.status <> 'ISSUED' or new.accepted_at is not null then
         signal sqlstate '45000' set message_text = 'A new quotation must start as ISSUED';
+    end if;
+    if new.revision_of is not null then
+        if new.quotation_id is not null and new.revision_of = new.quotation_id then
+            signal sqlstate '45000' set message_text = 'Quotation cannot revise itself';
+        end if;
+        if exists (select 1 from Quotations where quotation_id = new.revision_of)
+           and not exists (select 1 from Quotations
+                           where quotation_id = new.revision_of
+                             and customer_id = new.customer_id
+                             and status = 'SUPERSEDED') then
+            signal sqlstate '45000' set message_text = 'Revision must reference a superseded quotation of the same customer';
+        end if;
     end if;
 end$$
 
@@ -365,7 +361,6 @@ begin
     end if;
 end$$
 
--- BR-03: an order needs an accepted quotation
 create trigger trg_orders_bi before insert on Orders
 for each row
 begin
@@ -379,6 +374,7 @@ begin
     if not exists (select 1 from QuotationOptions where quotation_id = new.quotation_id) then
         signal sqlstate '45000' set message_text = 'Quotation has no options';
     end if;
+    -- Same-quotation duplicates are left to uq_orders_quotation (MySQL Error 1062)
     if exists (with recursive chain as (
                    select quotation_id, revision_of from Quotations
                    where quotation_id = new.quotation_id
@@ -386,7 +382,7 @@ begin
                    select q.quotation_id, q.revision_of
                    from Quotations q join chain c on q.quotation_id = c.revision_of)
                select 1 from chain c join Orders o on o.quotation_id = c.quotation_id
-               where o.status <> 'CANCELLED') then
+               where c.quotation_id <> new.quotation_id and o.status <> 'CANCELLED') then
         signal sqlstate '45000' set message_text = 'An earlier revision already has an active order';
     end if;
 end$$
@@ -398,7 +394,6 @@ begin
     values (new.order_id, null, new.status);
 end$$
 
--- BR-04, 05, 06, 09, 10, 11
 create trigger trg_orders_bu before update on Orders
 for each row
 begin
@@ -416,7 +411,6 @@ begin
     declare v_available   decimal(12,3);
     declare v_done        int default 0;
 
-    -- BR-12: before production, an order can be moved to an accepted revision
     if new.quotation_id <> old.quotation_id then
         if old.status <> 'CONFIRMED' or new.status <> 'CONFIRMED' then
             signal sqlstate '45000' set message_text = 'Revision is allowed only before production';
@@ -456,7 +450,6 @@ begin
     end if;
 
     if new.status <> old.status then
-        -- BR-06: allowed workflow
         if not (
                (old.status = 'CONFIRMED'          and new.status in ('IN_PRODUCTION','CANCELLED'))
             or (old.status = 'IN_PRODUCTION'      and new.status in ('QUALITY_CHECK','CANCELLED'))
@@ -470,9 +463,7 @@ begin
         select total_price into v_total
         from v_quotation_totals where quotation_id = old.quotation_id;
 
-        -- BR-04 and BR-05: first production start only (rework consumes nothing)
         if old.status = 'CONFIRMED' and new.status = 'IN_PRODUCTION' then
-            -- BR-12: a pending revision blocks production
             if exists (select 1 from Quotations
                        where quotation_id = old.quotation_id and status <> 'ACCEPTED') then
                 signal sqlstate '45000' set message_text = 'A revision is waiting for approval';
@@ -487,7 +478,6 @@ begin
             select product_id into v_product
             from Quotations where quotation_id = old.quotation_id;
 
-            -- FIFO consumption, materials locked in a fixed order to limit deadlocks
             begin
                 declare c_materials cursor for
                     select material_id, qty_required from ProductMaterials
@@ -525,7 +515,6 @@ begin
             end;
         end if;
 
-        -- BR-09: after production starts, more than two options blocks cancellation
         if new.status = 'CANCELLED' and old.status <> 'CONFIRMED' then
             select count(*) into v_options
             from QuotationOptions where quotation_id = old.quotation_id;
@@ -534,7 +523,6 @@ begin
             end if;
         end if;
 
-        -- BR-10: latest inspection of the current QC round must be PASS
         if new.status = 'READY_FOR_DELIVERY' then
             select max(changed_at) into v_qc_entered
             from OrderStatusHistory
@@ -557,7 +545,6 @@ begin
             end if;
         end if;
 
-        -- BR-11: no dispatch with an open balance
         if new.status = 'DISPATCHED' then
             select coalesce(sum(amount), 0) into v_paid
             from Payments where order_id = old.order_id and payment_type in ('DEPOSIT','BALANCE');
@@ -577,10 +564,9 @@ begin
     end if;
 end$$
 
--- BR-04, BR-08, BR-11: payment and refund rules
 create trigger trg_payments_bi before insert on Payments
 for each row
-begin
+payments_bi: begin
     declare v_status    varchar(20) default null;
     declare v_quotation int;
     declare v_total     decimal(12,2);
@@ -592,9 +578,13 @@ begin
     declare v_percent   decimal(5,2) default null;
     declare continue handler for not found begin end;
 
-    -- lock the order so concurrent payments are serialized
     select status, quotation_id into v_status, v_quotation
     from Orders where order_id = new.order_id for update;
+
+    -- Let fk_payments_orders raise MySQL Error 1452 for a nonexistent order_id
+    if v_status is null then
+        leave payments_bi;
+    end if;
 
     select total_price into v_total
     from v_quotation_totals where quotation_id = v_quotation;
@@ -604,7 +594,7 @@ begin
            coalesce(sum(case when payment_type = 'DEPOSIT' then amount else 0 end), 0)
     into v_paid, v_refunded, v_deposited
     from Payments where order_id = new.order_id
-    for share;   -- read the latest committed rows, not an older snapshot
+    for share;
 
     if new.payment_type = 'REFUND' then
         if v_status <> 'CANCELLED' then
@@ -646,7 +636,6 @@ begin
     end if;
 end$$
 
--- BR-10: inspections only during quality check
 create trigger trg_inspections_bi before insert on QualityInspections
 for each row
 begin
@@ -656,7 +645,6 @@ begin
     end if;
 end$$
 
--- Append-only records (CRUD matrix: no update, no delete)
 create trigger trg_payments_bu before update on Payments for each row
 begin signal sqlstate '45000' set message_text = 'Payments are append-only'; end$$
 create trigger trg_payments_bd before delete on Payments for each row
@@ -695,7 +683,6 @@ begin
         signal sqlstate '45000' set message_text = 'Order not found or cancelled';
     end if;
 
-    -- the counter row stays locked until commit; rollback also undoes the increment
     insert into DocumentSequences (doc_type, doc_year, last_number)
     values ('INVOICE', v_year, 1)
     on duplicate key update last_number = last_number + 1;
@@ -721,9 +708,12 @@ on schedule every 1 day
 do
 begin
     drop temporary table if exists tmp_overdue;
-    create temporary table tmp_overdue as select order_id from v_overdue_deposits;
-    update Orders set status = 'CANCELLED'
-    where status = 'CONFIRMED' and order_id in (select order_id from tmp_overdue);
+    create temporary table tmp_overdue (order_id int primary key) as
+        select order_id from v_overdue_deposits;
+    update Orders o
+    join tmp_overdue t on t.order_id = o.order_id
+    set o.status = 'CANCELLED'
+    where o.status = 'CONFIRMED' and o.order_id > 0;
     drop temporary table tmp_overdue;
 end$$
 
