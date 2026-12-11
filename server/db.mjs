@@ -61,12 +61,18 @@ const PALETTES = {
 };
 
 export function getMysqlConfig(overrides = {}) {
+  const useSsl =
+    overrides.ssl !== undefined
+      ? overrides.ssl
+      : String(process.env.MYSQL_SSL ?? '').toLowerCase() === 'true';
+
   return {
     host: overrides.host ?? process.env.MYSQL_HOST ?? '127.0.0.1',
     port: Number(overrides.port ?? process.env.MYSQL_PORT ?? 3306),
     user: overrides.user ?? process.env.MYSQL_USER ?? 'root',
     password: overrides.password ?? process.env.MYSQL_PASSWORD ?? '',
     database: overrides.database ?? process.env.MYSQL_DATABASE ?? 'geppetto',
+    ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0,
