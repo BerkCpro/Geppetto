@@ -20,6 +20,12 @@ const ActiveScreenView: React.FC = () => {
   const { t } = useI18n();
   const { activeScreen, activeStaff, isLoading } = useGeppetto();
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
+  }, [activeScreen]);
+
   if (isLoading) {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-24 text-center">
