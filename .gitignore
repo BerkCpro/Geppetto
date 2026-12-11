@@ -2,5 +2,8 @@ node_modules/
 dist/
 server/geppetto.db*
 *.tmp.docx
+*.tsbuildinfo
+UI Report.docx
+modu_do_al_tasar_m_mobilya_e_ticaret_sitesi.html
 .DS_Store
 .env
