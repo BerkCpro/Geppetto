@@ -91,5 +91,5 @@ npm test             # Frontend unit & render tests (Vitest)
 npm run test:server  # Live MySQL 8.0 API integration tests
 ```
 
-- **Customers:** Register a new account via the UI or sign in with a seeded customer (`alex.morgan01@example.test`).
+- **Customers:** Register a new account via the UI or sign in with any of the 20 seeded customers (see [`Geppetto_Demo_Passwords.txt`](Geppetto_Demo_Passwords.txt) — e.g. `alex.morgan01@example.test` / `c@a#Z08o5o1GP$HmY6@ZC$`).
 - **Workshop Staff Portal:** Click **Staff Portal** and use access code **`geppetto2026`** (or quick role login) for `PRODUCTION_MANAGER`, `QUALITY_INSPECTOR`, `ACCOUNTANT`, and `WAREHOUSE_OFFICER`.
