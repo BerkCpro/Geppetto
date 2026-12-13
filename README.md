@@ -3,6 +3,15 @@
 **Database Systems I (Fall 2026) — Lab 3 Final Project (Squad 15)**  
 Live full-stack **MySQL 8.0 (`InnoDB`, `utf8mb4`)** database, **Node.js** REST API, and **React + TypeScript** web application.
 
+### Contributors (Squad 15)
+
+| Role | Name | GitHub |
+| :--- | :--- | :--- |
+| 👔 Business Owner (BO) | Ozan Özgül | [@OzanOzgul](https://github.com/OzanOzgul) |
+| 📐 Database Designer (DD) | Serhat Arslan | [@serhatx1](https://github.com/serhatx1) |
+| 💻 Client & Endpoint (CED) | Berk Cezik | [@BerkCpro](https://github.com/BerkCpro) |
+| 🤖 AI Developer (AID) | Eylül Yaşar | [@eylwren](https://github.com/eylwren) |
+
 ---
 
 ## Repository Structure
