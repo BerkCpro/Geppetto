@@ -12,8 +12,8 @@ End-to-end **MySQL 8.0 (`InnoDB`, `utf8mb4`)** relational database + live **Node
 ```text
 .
 ├── sql/
-│   ├── 01_schema_ddl.sql              # Master MySQL 8.0 DDL (14 tables, 6 views, triggers, SP, event)
-│   ├── 02_data_seed.sql               # 201 explicit seed rows (+20 OrderStatusHistory rows via trigger)
+│   ├── 01_schema_ddl.sql              # Master MySQL 8.0 DDL (15 tables, 6 views, 19 triggers, SP, event)
+│   ├── 02_data_seed.sql               # 201 explicit seed rows (+25 OrderStatusHistory rows via triggers)
 │   ├── 03_business_queries.sql        # 9 analytical queries (JOINs, CTEs, Window Functions) + Q10 FOR UPDATE tx
 │   ├── 04_concurrency_session_A.sql   # Two-session InnoDB row-lock demonstration (Session A)
 │   ├── 04_concurrency_session_B.sql   # Two-session InnoDB row-lock demonstration (Session B)
@@ -68,8 +68,8 @@ End-to-end **MySQL 8.0 (`InnoDB`, `utf8mb4`)** relational database + live **Node
 ### Step 1 — Load the Database in MySQL Workbench (or CLI)
 Execute the SQL scripts in `/sql/` **in order**:
 
-1. **`sql/01_schema_ddl.sql`** — Drops & recreates `geppetto` with all 14 tables, 6 views, triggers, `sp_issue_invoice`, and `ev_cancel_overdue_deposits`.
-2. **`sql/02_data_seed.sql`** — Inserts **201 seed rows** across 11 tables (20 customers, 6 products, 12 materials, 18 options, 12 BOM rows, 24 FIFO shipments, 20 quotations, 40 quotation options, 20 orders, 25 payments, 4 refund policies) plus 20 trigger-generated `OrderStatusHistory` rows (**221 total rows**).
+1. **`sql/01_schema_ddl.sql`** — Drops & recreates `geppetto` with all 15 tables, 6 views, 19 triggers, `sp_issue_invoice`, and `ev_cancel_overdue_deposits`.
+2. **`sql/02_data_seed.sql`** — Inserts **201 seed rows** across 11 tables (20 customers, 6 products, 12 materials, 18 options, 12 BOM rows, 24 FIFO shipments, 20 quotations, 40 quotation options, 20 orders, 25 payments, 4 refund policies) plus 25 trigger-generated `OrderStatusHistory` rows (**226 total rows**).
 3. **`sql/00_app_extensions.sql`** — Adds web application support tables (`StaffUsers`, `Sessions`, `CustomerProfiles`, `ProductCatalogMeta`, `MaterialSettings`, `ShipmentMeta`, `PaymentMeta`, `QualityInspectionNotes`, `OrderStatusHistoryMeta`) without modifying any Lab 3 table or trigger.
 4. *(Optional Verification)* **`sql/03_business_queries.sql`** — Executes analytical queries `Q1`–`Q9` plus the `Q10` `START TRANSACTION; SELECT ... FOR UPDATE; ... COMMIT;` locking check.
 
