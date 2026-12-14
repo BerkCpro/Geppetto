@@ -10,9 +10,12 @@ let loaded = false;
 export function loadEnvFile(envPath = path.join(ROOT_DIR, '.env')) {
   if (loaded) return;
   loaded = true;
-  if (!fs.existsSync(envPath)) return;
+  const resolvedPath = fs.existsSync(envPath)
+    ? envPath
+    : path.resolve(ROOT_DIR, '..', '.env');
+  if (!fs.existsSync(resolvedPath)) return;
 
-  const content = fs.readFileSync(envPath, 'utf8');
+  const content = fs.readFileSync(resolvedPath, 'utf8');
   for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;

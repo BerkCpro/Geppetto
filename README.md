@@ -20,18 +20,21 @@ Live full-stack **MySQL 8.0 (`InnoDB`, `utf8mb4`)** database, **Node.js** REST A
 .
 ├── sql/
 │   ├── 01_schema_ddl.sql            # MySQL 8.0 DDL (15 tables, 6 views, 19 triggers, sp_issue_invoice, event)
-│   ├── 02_data_seed.sql             # Seed data (201 explicit rows + 25 trigger-generated status history rows)
+│   ├── 02_data_seed.sql             # Seed data (201 explicit rows + 20 trigger-generated status history rows)
 │   ├── 03_business_queries.sql      # Q1–Q9 analytical queries + Q10 InnoDB FOR UPDATE transaction
 │   ├── 04_concurrency_session_A.sql # Two-session row-locking demo (Session A)
 │   ├── 04_concurrency_session_B.sql # Two-session row-locking demo (Session B)
 │   └── 00_app_extensions.sql        # Optional web app tables (StaffUsers, Sessions, UI metadata)
-├── src/                             # React + TypeScript frontend
-├── server/                          # Node.js API server & MySQL pool (mysql2)
-├── .env.example                     # Environment variable template
-└── package.json                     # Build, run, and test scripts
+├── app/
+│   ├── src/                         # React + TypeScript frontend
+│   ├── server/                      # Node.js API server & MySQL pool (mysql2)
+│   ├── index.html                   # Vite entry HTML
+│   ├── .env.example                 # Environment variable template
+│   ├── package.json                 # Build, run, and test scripts
+│   └── vite.config.ts               # Vite, Tailwind, PostCSS & TypeScript configs
+├── Geppetto_Demo_Passwords.txt      # Plaintext demo credentials for seeded customers
+└── README.md
 ```
-
-*(Application code is split across `src/` and `server/` at the repo root for Vite and deployment compatibility, while all SQL scripts live in `/sql`.)*
 
 ---
 
@@ -51,7 +54,7 @@ Live full-stack **MySQL 8.0 (`InnoDB`, `utf8mb4`)** database, **Node.js** REST A
 - **Node.js 22+**
 
 ### 1. Load Database Scripts (in order)
-Run in MySQL Workbench or PowerShell:
+Run in MySQL Workbench or PowerShell from the repository root:
 
 ```powershell
 Get-Content sql/01_schema_ddl.sql -Raw -Encoding UTF8 | mysql --default-character-set=utf8mb4 -u root -p
@@ -60,7 +63,7 @@ Get-Content sql/00_app_extensions.sql -Raw -Encoding UTF8 | mysql --default-char
 ```
 
 ### 2. Configure Environment
-Copy `.env.example` to `.env` and set your MySQL credentials:
+Copy `app/.env.example` to `app/.env` and set your MySQL credentials:
 
 ```env
 MYSQL_HOST=127.0.0.1
@@ -75,6 +78,7 @@ PORT=3001
 ### 3. Install, Build & Run
 
 ```powershell
+cd app
 npm install
 npm run build
 npm start
@@ -86,7 +90,10 @@ Open **`http://localhost:3001`**.
 
 ## Tests & Demo Access
 
+Run inside `app/`:
+
 ```powershell
+cd app
 npm test             # Frontend unit & render tests (Vitest)
 npm run test:server  # Live MySQL 8.0 API integration tests
 ```

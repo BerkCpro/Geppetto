@@ -8,7 +8,7 @@ import { getMysqlConfig } from '../db.mjs';
 import { createAppServer } from '../index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SQL_DIR = path.resolve(__dirname, '..', '..', 'sql');
+const SQL_DIR = path.resolve(__dirname, '..', '..', '..', 'sql');
 const TEST_DB_NAME = 'geppetto_test';
 
 function createHttpClient(baseUrl) {

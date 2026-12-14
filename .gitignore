@@ -1,6 +1,6 @@
 node_modules/
 dist/
-server/geppetto.db*
+app/server/geppetto.db*
 *.tmp.docx
 *.tsbuildinfo
 UI Report.docx
